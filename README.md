@@ -10,6 +10,11 @@ Android app for the 12-week AI/ML Engineer interview roadmap: daily tasks, weekl
 
 ## Features
 
+- **Daily Quiz**: 5 timed multiple-choice questions from the weeks you've reached, with explanations, XP and a streak.
+- **Mock drill**: one interview question, a 2-minute recorded answer, then a confidence rating.
+- **Focus timer**: 25/40/60-minute sessions with keep-awake and a finish notification.
+- **Reminders**: a daily study notification at the time you choose.
+
 - **Today**: works out your current week and day from the Week 1 start date and shows today's 40-minute task.
 - **Plan**: all 12 weeks with daily checkboxes, Saturday project, Sunday checklist, interview questions (confidence 1–5 plus recorded answers), the 0–2 evaluation rubric and the "Pass if" check.
 - **Notes**: searchable notes with a one-tap Sunday journal template.

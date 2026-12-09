@@ -1,0 +1,68 @@
+{
+ "1": [
+  {"q": "Which relationship is the best fit for composition instead of inheritance?", "o": ["A Car has an Engine", "A Dog is an Animal", "A Square is a Shape", "A Manager is an Employee"], "a": 0, "why": "\"Has-a\" relationships are composition. The others are \"is-a\" relationships, the classic case for inheritance."},
+  {"q": "What is the average time complexity of a Python dict lookup?", "o": ["O(log n)", "O(1)", "O(n)", "O(n log n)"], "a": 1, "why": "Hash tables give O(1) on average; heavy collisions can degrade it to O(n)."},
+  {"q": "A learning rate that is far too large usually makes gradient descent…", "o": ["Converge faster and more smoothly", "Oscillate or diverge", "Underfit on purpose", "Ignore the loss"], "a": 1, "why": "Big steps overshoot the minimum, so the loss bounces around or explodes."},
+  {"q": "By default, @dataclass generates which methods?", "o": ["Only __init__", "__init__, __repr__ and __eq__", "__hash__ and __lt__", "Getters and setters"], "a": 1, "why": "Ordering needs order=True; __hash__ depends on eq and frozen settings."}
+ ],
+ "2": [
+  {"q": "\"Open for extension, closed for modification\" is which SOLID principle?", "o": ["Single responsibility", "Open/Closed", "Liskov substitution", "Dependency inversion"], "a": 1, "why": "You add behaviour with new classes instead of editing tested code."},
+  {"q": "Why use binary cross-entropy instead of MSE for logistic regression?", "o": ["MSE can't handle two classes", "BCE gives a convex loss and strong gradients when wrong", "BCE is faster to compute", "MSE needs feature scaling"], "a": 1, "why": "MSE through a sigmoid is non-convex and its gradient vanishes on confident mistakes."},
+  {"q": "A spam filter must almost never hide a real email. Which metric matters most?", "o": ["Recall", "Precision", "Accuracy", "R²"], "a": 1, "why": "High precision means emails flagged as spam really are spam."},
+  {"q": "Best pattern for \"longest substring without repeating characters\"?", "o": ["Sliding window", "Binary search", "Dynamic programming on a 2D grid", "Heap"], "a": 0, "why": "Grow the window right, shrink from the left when a duplicate appears: O(n)."}
+ ],
+ "3": [
+  {"q": "Interchangeable algorithms behind one interface (like sklearn estimators) is which pattern?", "o": ["Singleton", "Observer", "Strategy", "Adapter"], "a": 2, "why": "Strategy lets the caller swap the algorithm without changing calling code."},
+  {"q": "How does boosting differ from bagging?", "o": ["Boosting trains models in parallel on bootstraps", "Boosting trains models sequentially, each fixing earlier errors", "Boosting only works with linear models", "There is no difference"], "a": 1, "why": "Bagging mainly reduces variance; boosting mainly reduces bias."},
+  {"q": "Which of these is data leakage?", "o": ["Using stratified k-fold", "Fitting a scaler on the full dataset before splitting", "Tuning on a validation set", "Using a Pipeline inside cross-validation"], "a": 1, "why": "The scaler has seen test statistics, so scores look better than reality."},
+  {"q": "Time complexity of binary search on a sorted array of n items?", "o": ["O(n)", "O(log n)", "O(1)", "O(n log n)"], "a": 1, "why": "Each step halves the search space."}
+ ],
+ "4": [
+  {"q": "To use all CPU cores for CPU-bound Python code, use…", "o": ["threading", "asyncio", "multiprocessing", "a bigger event loop"], "a": 2, "why": "The GIL stops threads running Python bytecode in parallel; processes each have their own."},
+  {"q": "What's wrong with def add(item, items=[])?", "o": ["Lists can't be defaults", "The same list is shared across calls", "It's a syntax error", "Nothing"], "a": 1, "why": "Defaults are evaluated once. Use items=None and create the list inside."},
+  {"q": "PCA finds…", "o": ["Clusters of similar points", "Orthogonal directions of maximum variance", "The most predictive features for a label", "Outliers"], "a": 1, "why": "It's unsupervised; it ignores labels entirely."},
+  {"q": "With 1% positive labels, which metric is most informative?", "o": ["Accuracy", "PR-AUC", "MSE", "R²"], "a": 1, "why": "A model predicting all negatives already scores 99% accuracy."}
+ ],
+ "5": [
+  {"q": "Why do neural networks need non-linear activations?", "o": ["To speed up training", "Without them, stacked layers collapse into one linear map", "To reduce parameters", "To normalise outputs"], "a": 1, "why": "A composition of linear functions is still linear."},
+  {"q": "Gradient of softmax + cross-entropy with respect to the logits?", "o": ["ŷ − y", "y / ŷ", "ŷ(1 − ŷ)", "log ŷ"], "a": 0, "why": "This clean form is why the two are fused in practice."},
+  {"q": "BFS on a tree uses which data structure?", "o": ["Stack", "Queue", "Heap", "Hash set only"], "a": 1, "why": "First in, first out processes nodes level by level."},
+  {"q": "How does ReLU help with vanishing gradients?", "o": ["Its gradient is 1 for positive inputs", "It squashes outputs into (0, 1)", "It adds noise", "It normalises the batch"], "a": 0, "why": "Sigmoid's gradient is at most 0.25, which shrinks fast through many layers."}
+ ],
+ "6": [
+  {"q": "What happens if you forget optimizer.zero_grad()?", "o": ["Training crashes", "Gradients accumulate across steps", "Weights reset each step", "Nothing changes"], "a": 1, "why": "PyTorch adds to .grad by default."},
+  {"q": "model.eval() changes the behaviour of…", "o": ["The optimizer", "Dropout and BatchNorm", "The loss function", "The DataLoader"], "a": 1, "why": "Dropout turns off and BatchNorm uses running statistics. It doesn't disable gradients; use torch.no_grad() for that."},
+  {"q": "Finding the top k of n items with a min-heap costs…", "o": ["O(n²)", "O(n log k)", "O(k)", "O(log n)"], "a": 1, "why": "Keep a heap of size k; each push or pop is O(log k)."},
+  {"q": "Why do transformers use LayerNorm instead of BatchNorm?", "o": ["It's faster on CPUs", "It normalises each token independently of batch size and sequence length", "It removes the need for residuals", "BatchNorm can't be used with attention"], "a": 1, "why": "Variable lengths and small batches make batch statistics unreliable."}
+ ],
+ "7": [
+  {"q": "Output width for a 32-wide input, 3×3 kernel, stride 1, padding 1?", "o": ["30", "32", "34", "16"], "a": 1, "why": "(32 − 3 + 2×1) / 1 + 1 = 32."},
+  {"q": "Parameters in a 3×3 conv from 16 to 32 channels, with bias?", "o": ["4,608", "4,640", "512", "1,152"], "a": 1, "why": "(3×3×16 + 1) × 32 = 4,640."},
+  {"q": "Residual connections mainly help by…", "o": ["Reducing parameter count", "Letting gradients flow through identity shortcuts", "Replacing pooling", "Adding regularisation noise"], "a": 1, "why": "Layers learn a residual on top of the identity, so very deep nets still train."},
+  {"q": "\"Can all courses be finished given prerequisites?\" is solved with…", "o": ["Binary search", "Topological sort / cycle detection", "Two pointers", "A heap"], "a": 1, "why": "A cycle in the directed prerequisite graph makes it impossible."}
+ ],
+ "8": [
+  {"q": "What does non-maximum suppression do?", "o": ["Picks the best anchor size", "Removes overlapping duplicate boxes, keeping the most confident", "Normalises box coordinates", "Computes mAP"], "a": 1, "why": "Boxes with IoU above a threshold against a higher-scoring box are dropped."},
+  {"q": "Two boxes of area 100 each overlap by 50. Their IoU is…", "o": ["0.5", "0.33", "0.25", "0.67"], "a": 1, "why": "Union = 100 + 100 − 50 = 150, so IoU = 50 / 150."},
+  {"q": "mAP@0.5:0.95 means…", "o": ["AP at IoU 0.5 only", "AP averaged over IoU thresholds 0.5 to 0.95", "Accuracy at 95% confidence", "Precision at recall 0.5"], "a": 1, "why": "Steps of 0.05; it rewards tight localisation, not just detection."},
+  {"q": "\"Minimum coins to make an amount\" is a classic…", "o": ["Greedy problem that always works", "Dynamic programming problem", "Graph search problem", "Sorting problem"], "a": 1, "why": "Greedy fails for coin sets like [1, 3, 4] with amount 6."}
+ ],
+ "9": [
+  {"q": "Why scale QKᵀ by √d in attention?", "o": ["To save memory", "To keep dot products from saturating the softmax", "To add positional information", "To make attention causal"], "a": 1, "why": "Large dot products push softmax towards one-hot, with tiny gradients."},
+  {"q": "A causal mask in a decoder…", "o": ["Hides padding tokens only", "Stops each token attending to future tokens", "Drops random heads", "Masks the loss"], "a": 1, "why": "Generation must only use past context."},
+  {"q": "A KV cache speeds up generation by…", "o": ["Caching final outputs", "Reusing past keys and values instead of recomputing them", "Quantising weights", "Skipping layers"], "a": 1, "why": "It trades memory for compute at each new token."},
+  {"q": "Self-attention cost grows with sequence length n as…", "o": ["O(n)", "O(n log n)", "O(n²)", "O(1)"], "a": 2, "why": "Every token attends to every other token."}
+ ],
+ "10": [
+  {"q": "Raising temperature during decoding makes outputs…", "o": ["More deterministic", "More random and diverse", "Shorter", "More factual"], "a": 1, "why": "It flattens the probability distribution before sampling."},
+  {"q": "LoRA fine-tuning works by…", "o": ["Retraining all weights at low precision", "Training small low-rank matrices added to frozen weights", "Pruning attention heads", "Distilling into a smaller model"], "a": 1, "why": "Only a tiny fraction of parameters is trained."},
+  {"q": "Knowledge changes daily and answers need citations. Best approach?", "o": ["Fine-tune weekly", "RAG", "Longer prompts only", "Higher temperature"], "a": 1, "why": "Retrieval keeps answers fresh and traceable to sources."},
+  {"q": "An LRU cache with O(1) get and put uses…", "o": ["A sorted list", "A hash map plus a doubly linked list", "A heap", "A binary search tree"], "a": 1, "why": "The map finds nodes; the list keeps recency order with O(1) moves."}
+ ],
+ "11": [
+  {"q": "A cross-encoder reranker improves RAG by…", "o": ["Embedding documents faster", "Scoring query and passage together to reorder top candidates", "Chunking documents", "Caching answers"], "a": 1, "why": "More accurate than bi-encoder similarity, so it's used on a short list only."},
+  {"q": "When does BM25 often beat dense retrieval?", "o": ["Paraphrased questions", "Exact keywords, IDs and rare terms", "Multilingual queries", "Image search"], "a": 1, "why": "Lexical matching shines where exact tokens matter."},
+  {"q": "Recall@5 in retrieval measures…", "o": ["Answer fluency", "Whether relevant chunks appear in the top 5 results", "Latency for 5 queries", "Precision of the LLM"], "a": 1, "why": "It checks the retriever before generation can even be judged."},
+  {"q": "Reciprocal Rank Fusion combines…", "o": ["Embeddings from two models", "Rankings from several retrievers using 1/(k + rank)", "Chunks into one document", "Scores via averaging raw similarities"], "a": 1, "why": "It works on ranks, so differently scaled scores don't matter."}
+ ]
+}

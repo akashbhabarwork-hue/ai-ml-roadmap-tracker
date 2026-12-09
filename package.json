@@ -1,17 +1,20 @@
 {
   "name": "ai-ml-roadmap-tracker",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "12-week AI/ML interview roadmap tracker: progress, notes, projects and audio, with Google Drive backup.",
   "scripts": {
-    "build": "esbuild src/main.js --bundle --minify --format=iife --target=es2020 --outfile=www/app.js",
+    "build": "node scripts/copy-fonts.mjs && esbuild src/main.js --bundle --minify --format=iife --target=es2020 --outfile=www/app.js",
     "sync": "npm run build && npx cap sync android"
   },
   "dependencies": {
     "@capacitor/android": "7.6.11",
     "@capacitor/core": "7.6.11",
     "@capacitor/filesystem": "7.1.9",
+    "@capacitor/haptics": "7.0.5",
+    "@capacitor/local-notifications": "7.0.7",
     "@capacitor/share": "7.0.4",
+    "@fontsource/outfit": "5.3.1",
     "marked": "18.4.1"
   },
   "devDependencies": {

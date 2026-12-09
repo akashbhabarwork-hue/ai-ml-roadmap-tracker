@@ -3,3 +3,4 @@ www/app.js
 *.jks
 *.keystore
 .DS_Store
+www/fonts/

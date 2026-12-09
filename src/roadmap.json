@@ -1,0 +1,674 @@
+{
+ "weeks": [
+  {
+   "week": 1,
+   "title": "OOP core, hashing, gradient descent from scratch",
+   "objectives": "model real things as classes instead of loose functions; analyse time and space complexity; derive and code gradient descent without a library.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "Classes, objects, `self`, instance vs class attributes, `@property`, dunder methods (`__init__`, `__repr__`, `__eq__`, `__len__`), `@dataclass`, composition vs inheritance",
+     "tasks": "Read the Python tutorial chapter on classes. Write a one-page note: when to use inheritance (is-a) vs composition (has-a), with one example from your FastAPI work."
+    },
+    {
+     "day": "Tue",
+     "topic": "Big-O; arrays & hashing",
+     "tasks": "Solve Two Sum, Contains Duplicate, Valid Anagram, Group Anagrams. Write the time and space complexity above each solution. Build a `BankAccount` class with validation in `@property` setters."
+    },
+    {
+     "day": "Wed",
+     "topic": "Vectors, dot product, matrix multiply, shapes; derivatives, partial derivatives, chain rule; MSE loss; gradient descent and learning rate",
+     "tasks": "Derive dMSE/dw and dMSE/db on paper for y = wx + b. Sketch what happens with a tiny vs huge learning rate."
+    },
+    {
+     "day": "Thu",
+     "topic": "Gradient descent in NumPy",
+     "tasks": "Generate synthetic data (y = 3x + 2 + noise). Implement batch gradient descent in NumPy, plot loss per epoch, try 3 learning rates."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record 2-min answers to 4 interview questions below. Practise the “Introduce yourself” answer (90 seconds: role, 2 projects, what you want next)."
+    }
+   ],
+   "project": {
+    "title": "`LinearRegressionGD` class",
+    "items": [
+     "Requirements: a class with `fit(X, y)`, `predict(X)`, `score(X, y)` (R²); supports multiple features with vectorised NumPy; config (learning rate, epochs) as variables at the top of the script; stores `loss_history_`; validates input shapes and raises clear errors.",
+     "Expected output: weights within ±0.1 of `sklearn.linear_model.LinearRegression` on the same data; a loss-curve PNG; a README with the derivation in 5 lines.",
+     "Audio (5–10 min): explain gradient descent as if to a junior developer, then walk through your class design."
+    ]
+   },
+   "sunday": [
+    "Can I write the gradient-descent update rule from memory?",
+    "Journal: one design choice in my class I would change and why",
+    "Re-solve the one DSA problem that took longest, without looking"
+   ],
+   "questions": [
+    "What's the difference between composition and inheritance? When would you avoid inheritance?",
+    "What does `@dataclass` generate for you?",
+    "Explain `__repr__` vs `__str__`.",
+    "Why does a hash-map lookup average O(1)? When does it degrade?",
+    "Explain gradient descent. What goes wrong with a learning rate that's too large?",
+    "Batch vs stochastic vs mini-batch gradient descent: trade-offs?",
+    "Why is MSE used for regression? What are its weaknesses with outliers?"
+   ],
+   "skills": "design small classes with clean interfaces; recognise hashing problems; code gradient descent from a blank file.",
+   "pass": "your `LinearRegressionGD` matches sklearn; you solve Group Anagrams in under 20 min without hints; you can explain the chain-rule derivation on a whiteboard in under 3 min."
+  },
+  {
+   "week": 2,
+   "title": "SOLID, sliding window, logistic regression",
+   "objectives": "write code that's easy to extend and test; master the two most common array patterns; understand classification from the loss function up to metrics.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "SOLID principles; abstract base classes (`abc.ABC`, `@abstractmethod`); `typing.Protocol`; type hints; dependency injection",
+     "tasks": "For each SOLID letter, write one “bad” and one “fixed” 10-line snippet. Find one SOLID violation in your own past code."
+    },
+    {
+     "day": "Tue",
+     "topic": "Two pointers, sliding window",
+     "tasks": "Valid Palindrome, Two Sum II, 3Sum, Best Time to Buy and Sell Stock, Longest Substring Without Repeating Characters. Refactor a `Notifier` into an ABC with `EmailNotifier` and `SQSNotifier`."
+    },
+    {
+     "day": "Wed",
+     "topic": "Sigmoid, log-odds, binary cross-entropy and why not MSE; decision boundary; L1 vs L2 regularisation; confusion matrix, precision, recall, F1, ROC-AUC, PR-AUC; threshold tuning",
+     "tasks": "Derive the BCE gradient (it simplifies to (ŷ − y)·x). Write when you'd optimise precision vs recall, with one CV example (e.g. defect detection)."
+    },
+    {
+     "day": "Thu",
+     "topic": "Logistic regression in NumPy",
+     "tasks": "Implement with gradient descent on a 2-feature dataset; plot the decision boundary; add L2 regularisation."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record answers. Practise the “explain a metric to a non-technical client” drill: precision vs recall in 60 seconds with no jargon."
+    }
+   ],
+   "project": {
+    "title": "classifier + metrics module",
+    "items": [
+     "Requirements: a `BaseModel` ABC (`fit`, `predict`, `predict_proba`); `LogisticRegressionGD` implementing it; a separate `metrics.py` with precision, recall, F1, confusion matrix written by hand; a threshold sweep from 0.1 to 0.9; run on sklearn's breast-cancer dataset.",
+     "Expected output: your metrics match `sklearn.metrics` exactly; a table of precision/recall per threshold; a ROC curve PNG; README noting which SOLID principles the design follows.",
+     "Audio: why BCE instead of MSE, and how you'd pick a threshold for a medical vs spam use case."
+    ]
+   },
+   "sunday": [
+    "Can I name all 5 SOLID principles with an example each, unprompted?",
+    "Re-solve 3Sum from scratch, timed",
+    "Journal: one bug the AI review found that I missed"
+   ],
+   "questions": [
+    "Explain the Open/Closed and Dependency Inversion principles with an example.",
+    "ABC vs Protocol: what's the difference?",
+    "Why is logistic regression a linear model when it uses a sigmoid?",
+    "Why not use MSE for classification?",
+    "Precision vs recall: give a case where each matters more.",
+    "What does ROC-AUC measure? When is PR-AUC better?",
+    "L1 vs L2 regularisation: effect on weights?"
+   ],
+   "skills": "design with interfaces; spot two-pointer and window problems; derive and implement a classifier and its metrics.",
+   "pass": "metrics match sklearn; sliding-window medium solved in under 25 min; you explain precision/recall trade-off with a real example without notes."
+  },
+  {
+   "week": 3,
+   "title": "Design patterns, binary search, tree ensembles",
+   "objectives": "use the 5 patterns interviewers ask about most and recognise them in libraries you already use; handle stacks and binary search confidently; explain why boosting wins on tabular data and how leakage silently breaks models.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "Patterns: Strategy, Factory, Singleton (and why a module is usually enough), Adapter, Observer. Pythonic tools: decorators, context managers (`with`, `__enter__/__exit__`), generators and `yield`",
+     "tasks": "For each pattern, find where it already appears in FastAPI, PyTorch or sklearn (e.g. FastAPI `Depends` = dependency injection; sklearn estimators = Strategy)."
+    },
+    {
+     "day": "Tue",
+     "topic": "Stack; binary search",
+     "tasks": "Valid Parentheses, Min Stack, Daily Temperatures, Binary Search, Search in Rotated Sorted Array. Write a `@timer` and `@retry(times=3)` decorator, plus a context manager that times a block."
+    },
+    {
+     "day": "Wed",
+     "topic": "Decision trees (Gini, entropy, splits), overfitting in trees; bagging → random forest; boosting → gradient boosting, XGBoost; k-fold and stratified CV; data leakage (target leakage, preprocessing before split, time leakage)",
+     "tasks": "Write a one-page “bagging vs boosting” note. List 3 ways leakage could have happened in your past air-pollution XGBoost project."
+    },
+    {
+     "day": "Thu",
+     "topic": "sklearn `Pipeline` + `ColumnTransformer`, CV, XGBoost",
+     "tasks": "On a tabular dataset (e.g. Titanic or California housing), compare logistic regression, random forest and XGBoost with 5-fold CV inside a Pipeline."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record answers. STAR drill: write and say one story about a technical decision you made at work (Situation, Task, Action, Result in 2 min)."
+    }
+   ],
+   "project": {
+    "title": "pluggable training pipeline",
+    "items": [
+     "Requirements: a `ModelFactory` that builds a model from a name string (“logreg”, “rf”, “xgb”); each model wrapped behind the same interface (Strategy); a `@timer` decorator logging fit time; all preprocessing inside an sklearn Pipeline so CV is leak-free; config dict at the top of the script.",
+     "Expected output: one command runs all 3 models and prints a comparison table (mean ± std of the CV metric, fit time); adding a 4th model requires changing only the factory registry.",
+     "Audio: walk through the design and why it follows Open/Closed; explain why boosting usually beats a single tree."
+    ]
+   },
+   "sunday": [
+    "Draw Strategy and Factory as boxes-and-arrows from memory",
+    "Write a generator that streams a large file line by line, from scratch",
+    "Journal: did my Week 2 code have any leakage-style mistakes?"
+   ],
+   "questions": [
+    "What is a decorator? Write one that retries a function.",
+    "When would you use a generator instead of a list?",
+    "Explain the Factory and Strategy patterns with a real example from your work.",
+    "Why is Singleton often considered an anti-pattern?",
+    "Bagging vs boosting: how do they reduce error differently?",
+    "How does XGBoost handle overfitting? Name 3 hyperparameters.",
+    "What is data leakage? Give two examples and how to prevent them."
+   ],
+   "skills": "pick and justify a design pattern; write decorators and context managers; build leak-free CV pipelines.",
+   "pass": "adding a model is a one-line change; rotated-array binary search solved in under 25 min; you explain leakage with your own project as the example."
+  },
+  {
+   "week": 4,
+   "title": "Concurrency internals, recursion, unsupervised learning (Phase 1 checkpoint)",
+   "objectives": "turn your practical async and multiprocessing experience into clear explanations; get comfortable with pointers and recursion; cover unsupervised learning and imbalanced data; pass a 45-min Phase 1 mini-mock.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "The GIL; threading vs multiprocessing vs asyncio (I/O-bound vs CPU-bound); event loop; mutable vs immutable, shallow vs deep copy, mutable default arguments; `is` vs `==`; pytest basics (fixtures, parametrize, mocking)",
+     "tasks": "Draw a decision table: which concurrency model for (a) 1,000 API calls, (b) resizing 10,000 images, (c) a FastAPI endpoint calling a model."
+    },
+    {
+     "day": "Tue",
+     "topic": "Linked lists, recursion",
+     "tasks": "Reverse Linked List (iterative and recursive), Merge Two Sorted Lists, Linked List Cycle, Remove Nth Node From End. Write pytest tests for your Week 2 metrics module (at least 6, using `parametrize`)."
+    },
+    {
+     "day": "Wed",
+     "topic": "K-means (and choosing k), PCA (variance, eigenvectors intuition), class imbalance (class weights, resampling, SMOTE, right metric), bias-variance trade-off and overfitting fixes",
+     "tasks": "Explain PCA in 5 sentences without equations, then with them. Write an “overfitting playbook” of 6 fixes."
+    },
+    {
+     "day": "Thu",
+     "topic": "Build the service skeleton",
+     "tasks": "Wrap the Week 3 best model in a FastAPI app: `/predict` with Pydantic validation, model loaded once at startup, `/health`."
+    },
+    {
+     "day": "Fri",
+     "topic": "**Phase 1 mini-mock (45 min)**",
+     "tasks": "Ask AI to run a mock: 10 min Python/OOP, 15 min one DSA medium, 15 min ML theory, 5 min “walk me through a project”. Record it and grade with the rubric."
+    }
+   ],
+   "project": {
+    "title": "tested, Dockerised model service",
+    "items": [
+     "Requirements: the FastAPI service from Thursday; pytest tests for the API (TestClient) and the model wrapper; input validation errors return 422 with clear messages; a Dockerfile (slim base, non-root user); a load test calling `/predict` 200 times with `asyncio` + `httpx`, reporting p50/p95 latency.",
+     "Expected output: `pytest` all green; `docker run` serves predictions; a README with the latency numbers and one sentence on why you used async for the load test.",
+     "Audio: explain the GIL and why your load test used asyncio, then describe the service architecture."
+    ]
+   },
+   "sunday": [
+    "Score the Phase 1 mock with the rubric; list the 3 weakest topics",
+    "Re-do any Weeks 1–4 Saturday project part you couldn't explain in the mock",
+    "Plan: spend 1 Monday slot in Week 5 on the weakest topic"
+   ],
+   "questions": [
+    "What is the GIL? Why can threads still speed up I/O-bound code?",
+    "When would you choose multiprocessing over asyncio?",
+    "What's wrong with `def f(x, items=[])`?",
+    "How do you choose k in k-means? What are its limitations?",
+    "What does PCA do, and when would you use it?",
+    "How do you handle a dataset with 1% positives?",
+    "Your model gets 99% train and 70% test accuracy. What do you do?"
+   ],
+   "skills": "explain Python concurrency precisely; write tests; ship a model as a tested container; reason about overfitting and imbalance.",
+   "pass": "mock score ≥ 60% of the rubric; Docker service runs from a clean clone; Reverse Linked List written both ways without hints."
+  },
+  {
+   "week": 5,
+   "title": "Tree traversal, neural networks from scratch",
+   "objectives": "traverse trees with BFS and DFS fluently; understand a neural network as layers of matrix multiplies plus non-linearities; run backpropagation by hand and in code.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "Binary trees, BST property, DFS (pre/in/post-order, recursive and with a stack), BFS with a queue (`collections.deque`)",
+     "tasks": "Draw a 7-node tree and write all 4 traversal orders by hand. Note when BFS beats DFS (shortest path, level-wise)."
+    },
+    {
+     "day": "Tue",
+     "topic": "Tree problems",
+     "tasks": "Invert Binary Tree, Maximum Depth, Same Tree, Level Order Traversal, Validate BST, Lowest Common Ancestor of a BST."
+    },
+    {
+     "day": "Wed",
+     "topic": "Perceptron → MLP; forward pass with shapes; activations (sigmoid, tanh, ReLU, GELU, softmax) and vanishing gradients; losses (MSE, BCE, categorical cross-entropy) and when to use each; computational graph; backprop as chain rule",
+     "tasks": "Do one full forward + backward pass by hand for a 2-2-1 network with numbers. Write the shape of every tensor."
+    },
+    {
+     "day": "Thu",
+     "topic": "Backprop in NumPy",
+     "tasks": "Implement a 2-layer MLP (Linear → ReLU → Linear → softmax-CE) on sklearn digits. Verify your gradients with numerical gradient checking."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record answers. Whiteboard drill: explain backprop on paper while talking, 3 min, recorded. Replay and count filler words."
+    }
+   ],
+   "project": {
+    "title": "NumPy neural-network mini-library",
+    "items": [
+     "Requirements: a `Layer` base class with `forward` and `backward`; `Linear`, `ReLU`, `SoftmaxCrossEntropy` subclasses; a `Sequential` container (composition); an `SGD` optimiser class; a gradient-check utility; config variables for layer sizes, LR and epochs.",
+     "Expected output: ≥ 95% test accuracy on sklearn digits; gradient check relative error < 1e-5; a loss curve; README mapping each of your classes to its PyTorch equivalent.",
+     "Audio: explain backprop through your own `Linear.backward`, and why ReLU helps with vanishing gradients."
+    ]
+   },
+   "sunday": [
+    "Write the gradient of softmax + cross-entropy from memory (ŷ − y)",
+    "Re-solve Validate BST without hints",
+    "Journal: which shape bug cost the most time, and how to catch it faster"
+   ],
+   "questions": [
+    "Why do we need non-linear activation functions?",
+    "What is the vanishing gradient problem, and how do ReLU and residual connections help?",
+    "Walk me through backpropagation for one layer.",
+    "Softmax + cross-entropy: why are they paired?",
+    "Why initialise weights randomly instead of with zeros?",
+    "BFS vs DFS: when would you use each?",
+    "How do you verify a backward pass is correct?"
+   ],
+   "skills": "traverse trees both ways; derive and implement backprop; debug tensor shapes systematically.",
+   "pass": "gradient check passes; library reaches 95%; Level Order Traversal written in under 15 min."
+  },
+  {
+   "week": 6,
+   "title": "Heaps, PyTorch fundamentals, optimisation",
+   "objectives": "solve top-k problems with heaps; write a clean PyTorch training loop from memory; explain how optimisers, normalisation and regularisation change training.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "Heaps and priority queues (`heapq`, min-heap trick for top-k); NumPy vectorisation and broadcasting rules; why Python loops are slow",
+     "tasks": "Rewrite one loop-based function from Week 5 fully vectorised and time both. Write the 3 broadcasting rules in your own words."
+    },
+    {
+     "day": "Tue",
+     "topic": "Heap problems",
+     "tasks": "Kth Largest Element in an Array, Top K Frequent Elements, K Closest Points to Origin, Last Stone Weight."
+    },
+    {
+     "day": "Wed",
+     "topic": "PyTorch: tensors, `requires_grad`, autograd, `nn.Module`, `Dataset`/`DataLoader`, `train()`/`eval()`, `torch.no_grad()`. Optimisers: SGD, momentum, Adam, AdamW. LR schedules (step, cosine, warmup). BatchNorm vs LayerNorm, dropout, weight decay, weight init (Xavier, He)",
+     "tasks": "Write the training loop's 5 steps from memory (forward, loss, `zero_grad`, backward, step). Explain why `model.eval()` matters for BatchNorm and dropout."
+    },
+    {
+     "day": "Thu",
+     "topic": "Port to PyTorch",
+     "tasks": "Rebuild your Week 5 MLP as an `nn.Module` on Fashion-MNIST with a custom `Dataset`; confirm GPU/CPU device handling works."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record answers. Drill: explain Adam to an interviewer in 90 seconds, then to a manager in 30 seconds."
+    }
+   ],
+   "project": {
+    "title": "PyTorch `Trainer` + optimiser study",
+    "items": [
+     "Requirements: a reusable `Trainer` class (train/validate loops, early stopping, best-checkpoint saving, metric logging to CSV); config dict at the top; run the same MLP with SGD, SGD + momentum and AdamW, each with and without BatchNorm (6 runs, 10 epochs each, CPU is fine).",
+     "Expected output: one plot of validation loss for all 6 runs; a results table (best accuracy, epoch reached); 5 lines of conclusions in the README.",
+     "Audio: present your findings like a short internal tech talk: question, setup, result, takeaway."
+    ]
+   },
+   "sunday": [
+    "Write a full PyTorch training loop on paper in under 5 min",
+    "Re-solve Top K Frequent Elements two ways (heap and bucket sort)",
+    "Journal: one surprising result from the optimiser study and why it happened"
+   ],
+   "questions": [
+    "What does `optimizer.zero_grad()` do, and what happens if you forget it?",
+    "Adam vs SGD with momentum: when might SGD generalise better?",
+    "BatchNorm vs LayerNorm: why do transformers use LayerNorm?",
+    "How does dropout behave at train vs inference time?",
+    "What's the purpose of learning-rate warmup?",
+    "Your loss is NaN after 3 epochs. How do you debug it?",
+    "How would you find the top 10 most frequent items in a stream?"
+   ],
+   "skills": "write PyTorch training code without copying; run controlled experiments; explain optimiser behaviour.",
+   "pass": "Trainer reused unchanged across all 6 runs; training loop written from memory; you can debug a planted bug (ask AI to insert one) in under 10 min."
+  },
+  {
+   "week": 7,
+   "title": "Graphs, CNNs and transfer learning",
+   "objectives": "model problems as graphs; calculate conv-layer shapes and parameter counts without a calculator app; explain why ResNet works and when to fine-tune vs train from scratch.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "Graph representations (adjacency list vs matrix); BFS/DFS on graphs and grids; visited sets; topological sort (Kahn's algorithm); cycle detection",
+     "tasks": "Convert 3 word problems into graphs (nodes, edges, directed or not) before coding anything."
+    },
+    {
+     "day": "Tue",
+     "topic": "Graph problems",
+     "tasks": "Number of Islands, Clone Graph, Rotting Oranges, Course Schedule (topological sort)."
+    },
+    {
+     "day": "Wed",
+     "topic": "Convolution (kernel, stride, padding, channels); output size formula (W − K + 2P)/S + 1; parameter count (K×K×C\\_in + 1)×C\\_out; pooling; receptive field; 1×1 convolutions; LeNet → VGG → ResNet (skip connections), depthwise-separable convs (MobileNet); transfer learning: freeze, fine-tune, discriminative LRs; data augmentation",
+     "tasks": "Compute output shape and parameters for every layer of a small 4-layer CNN by hand, then confirm with `torchinfo.summary`."
+    },
+    {
+     "day": "Thu",
+     "topic": "CNN in PyTorch",
+     "tasks": "Build a 3-block CNN for CIFAR-10 (use a 10k-image subset if your laptop is slow). Add augmentation (flip, crop) and compare accuracy."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record answers. Drill: explain a ResNet residual block by drawing it, 2 min."
+    }
+   ],
+   "project": {
+    "title": "custom CNN vs fine-tuned ResNet18",
+    "items": [
+     "Requirements: pick a small dataset (CIFAR-10 subset, or 2–3 classes from a dataset close to your work); train (a) your own CNN and (b) torchvision ResNet18 pretrained, first frozen backbone then full fine-tune; reuse your Week 6 `Trainer`; save a confusion matrix for each.",
+     "Expected output: a 3-row results table (custom, frozen ResNet, fine-tuned ResNet) with accuracy, trainable parameters and training time; 4 misclassified images per model with a guess why.",
+     "Audio: explain when you'd freeze the backbone vs fine-tune all layers, using your numbers."
+    ]
+   },
+   "sunday": [
+    "Compute conv output shapes for 3 random configs in under 2 min each",
+    "Re-solve Course Schedule without hints",
+    "Journal: what did the misclassified images teach you about the data?"
+   ],
+   "questions": [
+    "Why do CNNs use fewer parameters than fully connected layers on images?",
+    "Calculate the output shape of a 3×3 conv, stride 2, padding 1 on a 64×64×3 input with 32 filters. How many parameters?",
+    "What problem do residual connections solve?",
+    "What does a 1×1 convolution do?",
+    "When would you freeze a pretrained backbone?",
+    "How does data augmentation reduce overfitting?",
+    "How would you detect a cycle in a directed graph?"
+   ],
+   "skills": "turn problems into graph searches; size CNNs by hand; run and explain transfer-learning experiments.",
+   "pass": "shape/parameter calculations correct without tools; fine-tuned ResNet beats your custom CNN and you can explain why; Number of Islands in under 15 min."
+  },
+  {
+   "week": 8,
+   "title": "Dynamic programming, YOLO internals (Phase 2 checkpoint)",
+   "objectives": "recognise DP problems and write the recurrence before the code; move from “I train YOLO” to “I understand and modify YOLO's architecture”; pass a 60-min Phase 2 mock.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "DP: overlapping subproblems, optimal substructure; top-down memoisation (`functools.lru_cache`) vs bottom-up tabulation; the 4-step method (state, recurrence, base case, order)",
+     "tasks": "Write state + recurrence (no code) for Climbing Stairs, House Robber and Coin Change."
+    },
+    {
+     "day": "Tue",
+     "topic": "DP problems",
+     "tasks": "Climbing Stairs, House Robber, Coin Change, Longest Increasing Subsequence. Each solved top-down first, then bottom-up."
+    },
+    {
+     "day": "Wed",
+     "topic": "Detection basics: one-stage vs two-stage; anchor-based vs anchor-free; YOLO's backbone → neck (FPN/PAN) → head; multi-scale outputs; IoU and variants (GIoU, CIoU); NMS; loss components in YOLOv8-style models (box regression, classification, distribution focal loss); mAP@0.5 vs mAP@0.5:0.95",
+     "tasks": "Draw the YOLO pipeline from input image to final boxes. Annotate where each loss term applies."
+    },
+    {
+     "day": "Thu",
+     "topic": "From scratch + config",
+     "tasks": "Implement IoU and NMS in NumPy (test against `torchvision.ops.nms`). Open an Ultralytics model YAML and annotate every line: `[from, repeats, module, args]`, scale multipliers, which indices feed the head."
+    },
+    {
+     "day": "Fri",
+     "topic": "**Phase 2 mock (60 min)**",
+     "tasks": "AI-run mock: 15 min DL theory (backprop, optimisers, CNN shapes), 15 min one DP problem, 20 min “deep-dive your YOLO project”, 10 min behavioural. Record and grade."
+    }
+   ],
+   "project": {
+    "title": "YOLO architecture experiment report",
+    "items": [
+     "Requirements: on a small dataset (your own work data if allowed, otherwise a public one such as a small Roboflow set), train 3 variants for the same short schedule: (a) the baseline nano model, (b) a modified YAML (e.g. change width/depth scaling, remove or add a C2f/C3 block, or drop one detection scale), (c) baseline with the backbone frozen. Log parameters, GFLOPs, mAP@0.5:0.95 and inference latency.",
+     "Expected output: a results table for the 3 variants; your annotated YAML diff; 5 sentences explaining which change mattered and why, in terms of receptive field, capacity or feature scales.",
+     "Audio: “Walk me through how YOLO turns an image into boxes, and one change you made to the architecture.” This becomes your main interview project story."
+    ]
+   },
+   "sunday": [
+    "Grade the Phase 2 mock; list the 3 weakest topics",
+    "Write NMS from memory in under 10 min",
+    "Rewrite your CV bullet for YOLO work using numbers from this week"
+   ],
+   "questions": [
+    "Explain YOLO's architecture: backbone, neck and head roles.",
+    "What's the difference between anchor-based and anchor-free detection?",
+    "Write IoU. Explain NMS and its failure case with overlapping objects.",
+    "What does mAP@0.5:0.95 measure?",
+    "How would you modify YOLO to detect very small objects better?",
+    "How do you speed up inference for an edge device? (Quantisation, pruning, smaller scale, export formats.)",
+    "Memoisation vs tabulation: trade-offs?"
+   ],
+   "skills": "solve 1D DP problems with a clear recurrence; explain and modify a detection architecture; present experiment results credibly.",
+   "pass": "mock score ≥ 65%; NMS and IoU match torchvision; you can explain every line of your modified YAML."
+  },
+  {
+   "week": 9,
+   "title": "System design fundamentals, transformers from scratch",
+   "objectives": "use a repeatable system design framework, building on the FastAPI, SQS, MongoDB and Docker work you already do; replace fragmented attention knowledge with a working implementation you can explain line by line.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "System design framework: requirements (functional, non-functional) → back-of-envelope estimates → API → data model → high-level design → deep dive → bottlenecks. Building blocks: load balancer, stateless services, caching (Redis, cache-aside), message queues (your SQS), SQL vs NoSQL, sharding and replication, CAP, rate limiting, idempotency",
+     "tasks": "Design “a URL shortener” on paper using the framework in 30 min. Then map your current work system onto the same boxes."
+    },
+    {
+     "day": "Tue",
+     "topic": "Mixed DSA revision",
+     "tasks": "Merge Intervals, Product of Array Except Self, Subarray Sum Equals K (prefix sums), Word Search. Pick the pattern before coding each."
+    },
+    {
+     "day": "Wed",
+     "topic": "Tokenisation (BPE); embeddings; scaled dot-product attention softmax(QKᵀ/√d)V and why divide by √d; multi-head attention; positional encodings (sinusoidal, RoPE idea); residual + LayerNorm (pre-norm); feed-forward block; encoder vs decoder vs encoder-decoder; causal mask; KV cache; O(n²) attention cost",
+     "tasks": "Compute attention by hand for 3 tokens with 2-d vectors. Write tensor shapes for every step of multi-head attention (B, T, C, heads)."
+    },
+    {
+     "day": "Thu",
+     "topic": "Attention in PyTorch",
+     "tasks": "Implement `scaled_dot_product_attention`, then `MultiHeadAttention` and one decoder `Block`. Test the causal mask: future positions must get zero weight."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record answers. Drill: explain self-attention with a sentence example (“The animal didn't cross the street because it was tired”) in 2 min."
+    }
+   ],
+   "project": {
+    "title": "tiny character-level GPT",
+    "items": [
+     "Requirements: following the structure of Karpathy's “Let's build GPT” (type it yourself, never paste), train a small decoder-only transformer (e.g. 4 layers, 4 heads, 128-dim) on a small text corpus on CPU or Colab; config variables at the top; plot an attention map for one input.",
+     "Expected output: generated text that is clearly better than the bigram baseline; train/val loss curves; README with a shape table for one forward pass.",
+     "Audio: explain Q, K and V with your own analogy, then why the KV cache speeds up generation."
+    ]
+   },
+   "sunday": [
+    "Write multi-head attention shapes from memory",
+    "Redo the URL-shortener design in 20 min, explaining out loud",
+    "Journal: which part of the transformer still feels fuzzy?"
+   ],
+   "questions": [
+    "Explain self-attention. Why scale by √d?",
+    "Why multi-head instead of single-head attention?",
+    "Encoder-only vs decoder-only: examples and use cases.",
+    "What is a KV cache and what does it trade off?",
+    "Why is attention O(n²), and what are approaches to long context?",
+    "How would you design a system to process 1 million images per day for inference?",
+    "What does idempotency mean for a queue consumer, and how do you achieve it?"
+   ],
+   "skills": "run a system design discussion with structure; implement and explain transformer blocks; reason about attention cost.",
+   "pass": "causal-mask test passes; GPT beats bigram loss; URL-shortener design covers estimates, API, storage and caching in 20 min."
+  },
+  {
+   "week": 10,
+   "title": "ML system design, LLM engineering",
+   "objectives": "answer “design an ML system” questions end to end; connect your LangChain/LangGraph experience to the underlying LLM concepts; build an LLM service with production concerns (validation, retries, cost, evaluation).",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "ML system design framework: business goal → ML framing → data (sources, labelling, feedback loops) → features → model choice + baseline → offline metrics → serving (batch vs online, latency budget) → monitoring (data drift, concept drift) → retraining",
+     "tasks": "Design “vehicle damage detection for an insurance app” with the framework in 30 min."
+    },
+    {
+     "day": "Tue",
+     "topic": "OOP + DSA classics",
+     "tasks": "Implement an LRU Cache class (hash map + doubly linked list) and a token-bucket rate limiter class, each with pytest tests."
+    },
+    {
+     "day": "Wed",
+     "topic": "LLM lifecycle: pretraining → SFT → preference tuning (RLHF, DPO); decoding (greedy, temperature, top-k, top-p); context window and token cost; prompting patterns (few-shot, chain-of-thought, system prompts); structured outputs; tool/function calling; agents and LangGraph state graphs; prompt vs RAG vs fine-tuning; LoRA/QLoRA; quantisation (int8/4-bit); hallucination causes",
+     "tasks": "Write a one-page decision guide: when to prompt, when to use RAG, when to fine-tune, with cost and data needs for each."
+    },
+    {
+     "day": "Thu",
+     "topic": "LLM calls done properly",
+     "tasks": "Using any LLM API, get structured JSON output validated by Pydantic; add retry with exponential backoff on validation failure; add one tool call (e.g. a calculator or DB lookup) with a LangGraph or plain loop."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record answers. Drill: explain LoRA in 60 seconds, then answer a follow-up you ask AI to generate."
+    }
+   ],
+   "project": {
+    "title": "production-style LLM microservice",
+    "items": [
+     "Requirements: FastAPI service with `/extract` (e.g. pulls structured fields from an invoice or job description into a Pydantic schema); streaming endpoint for free-text answers; retries + timeouts; token and cost logging per request; a 15-example golden test set with an eval script reporting field-level accuracy; Dockerfile; API keys from environment variables, never in code.",
+     "Expected output: eval report (accuracy per field, avg latency, avg cost per call); README with an architecture diagram (boxes and arrows is fine) and 3 failure cases you found.",
+     "Audio: present it as a client demo: problem, design, results, limitations, next steps. Client-facing explanation matters for consulting-style roles."
+    ]
+   },
+   "sunday": [
+    "Re-implement the LRU cache from scratch in under 20 min",
+    "Re-do the damage-detection system design, adding monitoring and retraining detail",
+    "Journal: where did the LLM fail on your golden set, and why?"
+   ],
+   "questions": [
+    "When would you choose RAG over fine-tuning, and vice versa?",
+    "What do temperature and top-p control?",
+    "Explain LoRA. Why does it use so few trainable parameters?",
+    "How do you get reliable structured output from an LLM?",
+    "How would you evaluate an LLM feature before shipping it?",
+    "How do you reduce LLM latency and cost in production?",
+    "Design a system that moderates user-uploaded images and captions at scale."
+   ],
+   "skills": "structure ML design answers; explain LLM training and inference concepts; ship an evaluated LLM service.",
+   "pass": "LRU cache tests pass with O(1) operations; eval script runs in one command; you can defend prompt vs RAG vs fine-tune with cost reasoning."
+  },
+  {
+   "week": 11,
+   "title": "RAG design, retrieval and evaluation",
+   "objectives": "design a RAG system at scale and defend each component; implement retrieval building blocks yourself; measure RAG quality with numbers instead of “it looks right”.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "RAG system design: ingestion pipeline (parsing, chunking, embedding, upserts, re-indexing), vector DB choices, ANN indexes (HNSW, IVF) and recall/latency trade-off, metadata filters and access control, caching (embedding and response), scaling to millions of documents, async ingestion with queues",
+     "tasks": "Design “enterprise document Q&A for 5 million PDFs with per-user permissions” in 30 min."
+    },
+    {
+     "day": "Tue",
+     "topic": "Retrieval in code",
+     "tasks": "From scratch in NumPy: cosine similarity, top-k with `heapq`, a recursive character chunker with overlap, a simple BM25 scorer. Unit-test each."
+    },
+    {
+     "day": "Wed",
+     "topic": "Embeddings and similarity; chunking strategies (fixed, recursive, semantic, by structure); dense vs sparse vs hybrid search (reciprocal rank fusion); rerankers (cross-encoders); query rewriting and HyDE; context assembly and citations; failure modes (wrong chunk, lost in the middle, stale data); evaluation: retrieval (recall@k, MRR) and generation (faithfulness, answer relevance), LLM-as-judge pitfalls; agentic RAG",
+     "tasks": "Draw the full RAG pipeline and mark where each failure mode enters and which metric catches it."
+    },
+    {
+     "day": "Thu",
+     "topic": "Baseline RAG",
+     "tasks": "Index 20–50 documents (docs of a library you use, or your own notes) with an open-source embedding model and a local vector store (FAISS or Chroma); answer questions with citations."
+    },
+    {
+     "day": "Fri",
+     "topic": "Revision + communication",
+     "tasks": "Record answers. Drill: whiteboard the Monday design out loud in 10 min, recorded."
+    }
+   ],
+   "project": {
+    "title": "“Ask my docs” RAG with an evaluation report",
+    "items": [
+     "Requirements: hybrid retrieval (BM25 + dense, fused with RRF); a cross-encoder reranker; answers with source citations; a 20-question golden set with expected source chunks; an eval script comparing 3 setups (dense only, hybrid, hybrid + rerank) on recall@5 and faithfulness; FastAPI `/ask` endpoint reusing your Week 10 service structure.",
+     "Expected output: a results table for the 3 setups; 3 failure cases with root cause (chunking, retrieval or generation); README with architecture and next improvements.",
+     "Audio: “How would you take this to production for 10,000 users?” covering scaling, permissions, monitoring and cost."
+    ]
+   },
+   "sunday": [
+    "Explain hybrid search + RRF in 60 seconds",
+    "List 5 RAG failure modes and the fix for each from memory",
+    "Update your CV and GitHub README links for projects from Weeks 8, 10 and 11"
+   ],
+   "questions": [
+    "Walk me through a RAG pipeline end to end.",
+    "How do you choose chunk size? What happens if it's too small or too large?",
+    "Why add a reranker if you already have vector search?",
+    "Dense vs sparse retrieval: when does BM25 win?",
+    "How do you evaluate a RAG system? Which metrics, and how do you get ground truth?",
+    "How do you enforce document-level permissions in RAG?",
+    "Users say answers are outdated. How do you diagnose and fix it?"
+   ],
+   "skills": "design and defend RAG systems; implement retrieval primitives; evaluate quality quantitatively.",
+   "pass": "hybrid + rerank beats dense-only on your eval (or you can explain why not); the 5M-PDF design covers ingestion, permissions and scale in 15 min; BM25 implemented without looking up the formula more than once."
+  },
+  {
+   "week": 12,
+   "title": "Final mock interview preparation",
+   "objectives": "no new topics. Rehearse every interview round under realistic conditions, close the gaps the mocks expose, and walk in with 3 polished project stories.",
+   "days": [
+    {
+     "day": "Mon",
+     "topic": "Python + OOP + DSA round",
+     "tasks": "Timed: 2 mediums in 40 min from patterns you've covered (one from Weeks 1–4, one from 5–9), talking aloud throughout. Then 5 rapid Python questions (GIL, decorators, generators, mutability, SOLID)."
+    },
+    {
+     "day": "Tue",
+     "topic": "ML + DL fundamentals round",
+     "tasks": "AI-run rapid-fire: 15 questions across regression, metrics, trees, backprop, optimisers, CNNs. Any answer scored under 3/5 goes on a fix list; re-answer it the same evening."
+    },
+    {
+     "day": "Wed",
+     "topic": "CV + LLM/RAG deep-dive round",
+     "tasks": "20-min deep dive on your YOLO experiment, then 20 min on RAG/LLM design: “how would you improve it?”, “what failed?”, “why this choice?”"
+    },
+    {
+     "day": "Thu",
+     "topic": "System design round",
+     "tasks": "One full 40-min design: “design a real-time vehicle damage assessment platform” or “design an LLM-powered support assistant”. Use the framework, state trade-offs out loud."
+    },
+    {
+     "day": "Fri",
+     "topic": "Behavioural + HR round",
+     "tasks": "6 STAR stories (below), “Tell me about yourself”, “Why leave?”, “Why this company?”, salary expectations. Record all; re-record the 2 weakest."
+    },
+    {
+     "day": "Sat",
+     "topic": "**Full-loop mock (90 min)**",
+     "tasks": "4 back-to-back rounds with 5-min breaks: coding (30), ML/DL (20), project + system design (30), behavioural (10). Ask AI to play a strict interviewer and to interrupt with follow-ups. Record everything."
+    },
+    {
+     "day": "Sun",
+     "topic": "Final review",
+     "tasks": "Grade the full loop with the rubric; fix-list review; rest."
+    }
+   ],
+   "project": null,
+   "sunday": [],
+   "questions": [],
+   "skills": "",
+   "pass": "full-loop mock ≥ 70% on the rubric; each project story fits in 3 minutes and survives 4 follow-ups; you solve a fresh medium from a covered pattern in under 30 min while talking.",
+   "extra": "**Project stories to prepare (one page each, 3-minute spoken version)**\n\n1. A work project: your strongest real production system (e.g. car damage detection or on-device plate detection). Problem, your role, architecture, hardest bug, measurable result.\n2. YOLO architecture experiment (Week 8): what you changed and what the numbers showed.\n3. RAG or LLM service (Weeks 10–11): design, eval results, failure cases, production plan.\n\nFor each story, prepare answers to: “What would you do differently?”, “How did you measure success?”, “What was your exact contribution vs the team's?”, “How would it scale 10×?”\n\n**STAR stories to have ready:** a hard technical problem you solved; a time you disagreed with someone; a failure and what you learned; learning a new technology quickly; explaining something technical to a non-technical person or client; delivering under a tight deadline.\n\n**Communication habits to lock in**\n\n- Answer structure: one-line answer first, then 2–3 supporting points, then an example. Stop and ask “Should I go deeper?”\n- In coding: restate the problem, give an example, state brute force + complexity, then optimise, then code, then test with an edge case.\n- When you don't know: say what you do know, reason out loud, and say how you'd find out. Never bluff.\n- Speak slower than feels natural; pause instead of filler words. Count fillers in one recording per day and aim to halve them by Saturday.\n\n**Tailoring by company type:** service and consulting companies weight fundamentals, project walkthroughs and client communication more heavily; product companies weight DSA and system design depth. Shift your Mon/Thu time accordingly once you know your interview panel.\n\n**Interview-ready if:** full-loop mock ≥ 70% on the rubric; each project story fits in 3 minutes and survives 4 follow-ups; you solve a fresh medium from a covered pattern in under 30 min while talking.\n"
+  }
+ ],
+ "guide": {
+  "How to use this roadmap": "## How to use this roadmap\n\nTwelve weeks, three phases, about 5 h 50 min a week. Depth beats coverage: if a week's evaluation fails, repeat its weak parts next week instead of pushing on.\n\n| Day | Slot | Total |\n| --- | --- | --- |\n| Mon–Fri | 40 min focused block (phone away, timer on) | 3 h 20 min |\n| Saturday | 90 min project + 15 min audio + 10 min GitHub push | ~2 h |\n| Sunday | Review + journal, then rest | 30 min |\n\n**Track rules**\n\n- **Monday (concepts):** Python, OOP and DSA theory in Weeks 1–8; system design joins in Weeks 9–11. Read, then write a half-page summary in your own words.\n- **Tuesday (coding):** 2 DSA problems (one easy, one medium) or one implementation task. Timebox 20 min per problem before you look at any hint.\n- **Wednesday (ML theory):** derive or sketch on paper. If you can't draw it, you don't understand it yet.\n- **Thursday (ML practice):** implement Wednesday's idea in code. This seeds the Saturday project.\n- **Friday:** answer that week's interview questions out loud, recorded, 2 min each. Then let AI grade them (prompt below).\n- **Python config style:** put config and inputs in variables at the top of each script, not argparse.\n\n### Using AI as mentor, not replacement\n\n1. **Struggle first.** Spend 20 minutes on your own before asking anything. Write down where exactly you're stuck.\n2. **Ask for hints, not answers.** Use a hint ladder: concept hint → approach hint → pseudocode. Never ask for the full solution until you've written a working or failed attempt.\n3. **Review, don't rewrite.** Paste your own code and ask for a review. Fix the issues yourself.\n4. **Explain back.** After learning something, explain it to the AI and ask it to find gaps.\n5. **The line-by-line rule.** Never keep AI-written code you can't explain line by line. If an interviewer points at it, you own it.\n6. **Log it.** Each Sunday, note what you asked AI and whether you could have solved it alone.\n\n**Prompt templates**\n\n- Hint: “I'm solving \\[problem\\]. My approach: \\[approach\\]. I'm stuck at \\[point\\]. Give me one hint only, no code.”\n- Code review: “Review this as a senior engineer. List bugs, complexity issues, naming and design problems, ranked by severity. Don't rewrite the code.”\n- Quiz: “Quiz me on \\[topic\\] with 5 interview questions, one at a time. Wait for my answer, grade it 1–5, then tell me what a strong answer adds.”\n- Mock grader: “Here's my spoken answer transcript to \\[question\\]. Grade clarity, correctness and structure. Show the 3 biggest improvements.”\n\n### Engineering journal template (Sunday, one page)\n\n- **Learned (3 bullets, own words):**\n- **Still confusing:**\n- **Mistakes I made (code, concepts, communication):**\n- **Interview question I answered badly + better answer:**\n- **AI usage:** what I asked, could I have done it alone?\n- **Evaluation score this week (see rubric at the end):**\n- **Carry-over to next week:**\n",
+  "Roadmap at a glance": "## Roadmap at a glance\n\nPhase 1 fixes your weakest interview areas (OOP, DSA, classic ML). Phase 2 turns fragmented DL/CV knowledge into depth. Phase 3 connects transformers, LLMs, RAG and system design to the backend work you already do. Checkpoints sit at the end of Weeks 4 and 8.\n\n| Week | Phase | Mon–Tue (concepts + coding) | Wed–Thu (ML/AI) | Saturday project |\n| --- | --- | --- | --- | --- |\n| 1 | 1 · Foundations | OOP core; arrays & hashing, Big-O | Linear algebra, calculus, gradient descent | Linear regression from scratch as a class |\n| 2 | 1 · Foundations | SOLID, ABCs, typing; two pointers, sliding window | Logistic regression, cross-entropy, metrics | Logistic regression + metrics module |\n| 3 | 1 · Foundations | Design patterns, decorators, generators; stack, binary search | Trees, random forest, boosting, CV, leakage | Pluggable training pipeline (Strategy + Factory) |\n| 4 | 1 · Checkpoint | GIL & concurrency, pytest; linked lists, recursion | K-means, PCA, imbalance, overfitting | Tested, Dockerised FastAPI model service |\n| 5 | 2 · Deep learning | Trees (BFS/DFS) | Backprop, activations, loss functions | NumPy neural-network mini-library |\n| 6 | 2 · Deep learning | Heaps, top-k; NumPy vectorisation | PyTorch, optimisers, BatchNorm, dropout | PyTorch Trainer class + optimiser study |\n| 7 | 2 · Deep learning | Graphs (BFS/DFS, topological sort) | CNNs, ResNet, transfer learning | Custom CNN vs fine-tuned ResNet |\n| 8 | 2 · Checkpoint | Dynamic programming | YOLO internals, IoU, NMS, mAP, YAML customisation | YOLO architecture experiment report |\n| 9 | 3 · LLMs & systems | System design fundamentals; mixed DSA | Attention, transformer blocks, KV cache | Tiny character-level GPT |\n| 10 | 3 · LLMs & systems | ML system design; LRU cache, rate limiter | LLM training stages, decoding, tools, LoRA | Production-style LLM microservice |\n| 11 | 3 · LLMs & systems | RAG system design; retrieval coding | Chunking, hybrid search, reranking, RAG eval | “Ask my docs” RAG with eval report |\n| 12 | Interview week | Full mocks | Full mocks | Portfolio + final mock loop |\n",
+  "Free resources": "## Free resources\n\nOne primary resource per track is enough; use the rest only when the primary one doesn't click.\n\n| Track | Primary | Backup | Weeks |\n| --- | --- | --- | --- |\n| Python & OOP | [Python tutorial: Classes](https://docs.python.org/3/tutorial/classes.html) | [Refactoring.Guru design patterns (Python examples)](https://refactoring.guru/design-patterns/python) | 1–4 |\n| DSA | [NeetCode roadmap + video solutions](https://neetcode.io/roadmap) | LeetCode problem pages, discussion tabs after you've attempted | 1–12 |\n| ML math | 3Blue1Brown “Essence of Linear Algebra” and “Neural Networks” (YouTube) | StatQuest (YouTube) for intuition on any algorithm | 1–5 |\n| Classic ML | [Google ML Crash Course](https://developers.google.com/machine-learning/crash-course) | [scikit-learn User Guide](https://scikit-learn.org/stable/user_guide.html) | 1–4 |\n| Deep learning | [Dive into Deep Learning (d2l.ai)](https://d2l.ai) | [Karpathy “Neural Networks: Zero to Hero”](https://karpathy.ai/zero-to-hero.html) | 5–9 |\n| PyTorch | [Official PyTorch tutorials](https://pytorch.org/tutorials/) | PyTorch docs for `nn` and `optim` | 6–11 |\n| CNNs & CV | [Stanford CS231n notes](https://cs231n.github.io) | [Ultralytics docs](https://docs.ultralytics.com) (model YAML, training args, export) | 7–8 |\n| Transformers | [The Illustrated Transformer (Jay Alammar)](https://jalammar.github.io/illustrated-transformer/) | Karpathy “Let's build GPT” (part of Zero to Hero) | 9 |\n| LLMs | [Hugging Face Learn courses](https://huggingface.co/learn) | Your LLM provider's prompt-engineering and tool-use docs; LangGraph docs | 10 |\n| RAG | [Sentence-Transformers docs (embeddings, cross-encoders)](https://sbert.net) | [Ragas docs (RAG evaluation)](https://docs.ragas.io) | 11 |\n| System design | [System Design Primer](https://github.com/donnemartin/system-design-primer) | ByteByteGo (YouTube) | 9–12 |\n| Interview prep | [Chip Huyen, ML Interviews Book](https://huyenchip.com/ml-interviews-book/) | Glassdoor/AmbitionBox interview reviews for target companies | 4, 8, 12 |\n",
+  "Weekly evaluation rubric": "## Weekly evaluation rubric\n\nScore every Sunday, 0–2 per row (0 = couldn't, 1 = with hints or notes, 2 = alone and clearly). Maximum 12. A week counts as understood at 8+ and when its own “Pass if” line is met.\n\n| Criterion | What earns a 2 |\n| --- | --- |\n| Explain | You explain each Wednesday concept out loud in 2 min, without notes, with an example |\n| Derive | You reproduce the week's key formula or diagram on blank paper |\n| Implement | The Saturday project runs from a clean clone, and you wrote every line you kept |\n| Code under time | Both Tuesday problem types solved again on Sunday within the time limit, no hints |\n| Interview answers | At least 5 of 7 weekly questions graded 4/5 or higher by the AI grader |\n| Communication | Your audio is structured (problem → approach → result → limits) with few fillers |\n\n**If a week scores below 8:** don't start the next week's Wednesday topic. Use the next Monday and Wednesday slots to redo the 0-scored rows, then continue. One repeated week still leaves you interview-ready by Week 13; skipping gaps doesn't.\n\n**Track your scores:** add one line per week to your journal (week, score, weakest row). By Week 8 the pattern shows where your remaining prep time should go.\n"
+ }
+}

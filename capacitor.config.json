@@ -1,0 +1,8 @@
+{
+  "appId": "com.akash.roadmaptracker",
+  "appName": "Roadmap Tracker",
+  "webDir": "www",
+  "android": {
+    "adjustMarginsForEdgeToEdge": "auto"
+  }
+}

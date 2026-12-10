@@ -222,16 +222,18 @@ function backupBanner() {
 // ---------- views ----------
 const routes = [
   [/^#\/today$/, viewToday, "today"],
-  [/^#\/plan$/, viewPlan, "plan"],
-  [/^#\/week\/(\d+)$/, viewWeek, "plan"],
-  [/^#\/topic\/(\d+)\.(\w{3})$/, viewTopic, "plan"],
-  [/^#\/notes$/, viewNotes, "notes"],
-  [/^#\/note\/(.+)$/, viewNote, "notes"],
-  [/^#\/projects$/, viewProjects, "projects"],
-  [/^#\/project\/(.+)$/, viewProject, "projects"],
-  [/^#\/audio$/, viewAudio, "audio"],
-  [/^#\/settings$/, viewSettings, ""],
-  [/^#\/guide$/, viewGuide, ""],
+  [/^#\/library$/, viewLibrary, "library"],
+  [/^#\/stats$/, viewStats, "stats"],
+  [/^#\/plan$/, viewPlan, "library"],
+  [/^#\/week\/(\d+)$/, viewWeek, "library"],
+  [/^#\/topic\/(\d+)\.(\w{3})$/, viewTopic, "library"],
+  [/^#\/notes$/, viewNotes, "library"],
+  [/^#\/note\/(.+)$/, viewNote, "library"],
+  [/^#\/projects$/, viewProjects, "library"],
+  [/^#\/project\/(.+)$/, viewProject, "library"],
+  [/^#\/audio$/, viewAudio, "library"],
+  [/^#\/settings$/, viewSettings, "profile"],
+  [/^#\/guide$/, viewGuide, "profile"],
   [/^#\/quiz$/, viewQuiz, "", true],
   [/^#\/focus$/, viewFocus, "", true],
   [/^#\/drill(?:\/(\d+)\.(\d+))?$/, viewDrill, "", true],
@@ -264,11 +266,12 @@ function render() {
 function renderOnboarding() {
   document.body.classList.add("focus-mode");
   $("#view").innerHTML = `<div class="onboard view-enter">${scene("welcome")}
-    <h1>Your 12-week<br>AI/ML roadmap</h1>
+    <h1>Your 12-week<br>AI/ML Roadmap</h1>
     <p>Daily 40-minute sessions, weekend projects, quizzes and mock drills. Let's set it up.</p>
-    <label class="field"><span>Your name</span><input id="nameInput" placeholder="Akash" value="${esc(state.settings.name || "")}"></label>
-    <label class="field"><span>Week 1 starts on (Monday)</span><input type="date" id="startInput" value="${dateKey(mondayOf(new Date()))}"></label>
-    <button class="btn dark wide" data-action="saveStart">Let's go</button></div>`;
+    <div style="flex:1;min-height:6px"></div>
+    <label class="field has-ic"><span>Your name</span>${icon("user")}<input id="nameInput" placeholder="Akash" value="${esc(state.settings.name || "")}"></label>
+    <label class="field has-ic"><span>Week 1 starts on (Monday)</span>${icon("calendar")}<input type="date" id="startInput" value="${dateKey(mondayOf(new Date()))}"></label>
+    <button class="btn dark wide" data-action="saveStart">Let's go ${icon("arrow")}</button></div>`;
 }
 
 function viewToday() {
@@ -301,27 +304,20 @@ function viewToday() {
         <button class="btn dark wide" data-action="journal" data-week="${n}" style="margin-top:8px">${icon("note")} Write this week's journal</button></div>`;
     }
   }
-  const score = rubricScore(n);
   return `${head({ title: pos.after ? "All done" : `Week ${n}`, hello, right: headRight() })}
     <div class="pills"><span class="pill flame">${icon("flame")} ${streak()}-day streak</span><span class="pill xp">${icon("bolt")} ${xpTotal()} XP</span>${pos.before ? "" : `<span class="pill">${DAY_NAMES[pos.day]}</span>`}</div>
     ${backupBanner()}
-    <div class="hero-wrap"><a class="card hero" href="#/quiz">
-      <div class="hero-art"><span class="tag">5 min</span>${scene("quiz")}</div>
-      <div class="hero-body"><span class="play ${qr ? "done" : ""}">${icon(qr ? "check" : "play")}</span>
-        <h2>Daily Quiz</h2><p>${qr ? `You scored ${qr.score}/${qr.total} today. Tap to try again.` : `${QUIZ_SIZE} questions from Weeks 1–${Math.max(1, Math.min(11, n))}. Your daily challenge is waiting!`}</p></div></a></div>
+    <a class="card hero ${qr ? "done-today" : ""}" href="#/quiz">
+      <div class="hero-top"><h2>Daily Quiz</h2><span class="tag">5 min</span></div>
+      <p>${qr ? `You scored ${qr.score}/${qr.total} today. Tap to try again.` : `${QUIZ_SIZE} questions from Weeks 1–${Math.max(1, Math.min(11, n))}.<br>Your daily challenge is waiting!`}</p>
+      <div class="hero-art">${scene("quiz")}</div>
+      <span class="play ${qr ? "done" : ""}">${icon(qr ? "check" : "play")}</span></a>
     ${task}
     <div class="quick">
       <a class="qa" href="#/drill"><span class="bubble b1">${icon("mic")}</span>Mock drill</a>
       <button class="qa" data-action="newNote" data-week="${n}"><span class="bubble b2">${icon("note")}</span>Quick note</button>
       <a class="qa" href="#/week/${n}"><span class="bubble b3">${icon("plan")}</span>Full week</a>
-    </div>
-    <div class="card progress-card">
-      <div class="ring">${ring(weekPct(w) / 100)}<div class="v">${weekPct(w)}%<small>Week ${n}</small></div></div>
-      <div><div class="eyebrow">${esc(w.title)}</div>
-        <div class="small muted">All 12 weeks</div>${bar(overallPct())}
-        <div class="small muted">${overallPct()}% done${score !== null ? ` · rubric ${score}/12` : ""}</div></div>
-    </div>
-    ${scoreHistory()}`;
+    </div>`;
 }
 
 function scoreHistory() {
@@ -332,11 +328,55 @@ function scoreHistory() {
     <p class="small muted" style="margin:0">8+ out of 12 means the week stuck.</p></div>`;
 }
 
+function viewLibrary() {
+  const done = state.projects.filter((p) => p.status === "Done").length;
+  const row = (href, cls, ic, title, sub) => `<a href="${href}"><span class="lic ${cls}">${icon(ic)}</span><span class="lt"><b>${title}</b><small>${sub}</small></span>${icon("chev")}</a>`;
+  return `${head({ title: "Library", hello: "Everything you've built" })}
+    <div class="lib">
+      ${row("#/plan", "c1", "plan", "12-week plan", `${overallPct()}% complete · tap a week for daily topics`)}
+      ${row("#/notes", "c2", "note", "Notes", `${state.notes.length} note${state.notes.length === 1 ? "" : "s"}`)}
+      ${row("#/projects", "c3", "box", "Projects", `${done} of ${state.projects.length} done`)}
+      ${row("#/audio", "c4", "mic", "Recordings", `${state.recordings.length} recording${state.recordings.length === 1 ? "" : "s"}`)}
+      ${row("#/guide", "c5", "book", "Guide & resources", "Rubric, interview tips, free courses")}
+    </div>`;
+}
+
+function viewStats() {
+  const pos = position();
+  const n = pos?.week || 1;
+  const w = WEEKS[n - 1];
+  const days = [];
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const k = dateKey(d);
+    days.push({ label: "SMTWTFS"[d.getDay()], act: !!(state.progress._activity || {})[k], q: state.progress[`quiz.${k}`] });
+  }
+  const quizDays = Object.keys(state.progress).filter((k) => k.startsWith("quiz.")).length;
+  return `${head({ title: "Stats", hello: "Your progress" })}
+    <div class="stat-grid">
+      <div class="stat"><div class="sv"><span style="color:#f97316">${icon("flame")}</span>${streak()}</div><div class="sl">day streak</div></div>
+      <div class="stat"><div class="sv"><span style="color:#f59e0b">${icon("bolt")}</span>${xpTotal()}</div><div class="sl">total XP</div></div>
+      <div class="stat"><div class="sv">${quizDays}</div><div class="sl">${quizDays === 1 ? "quiz" : "quizzes"} taken</div></div>
+      <div class="stat"><div class="sv">${state.notes.length + state.recordings.length}</div><div class="sl">notes + recordings</div></div>
+    </div>
+    <div class="card progress-card">
+      <div class="ring">${ring(weekPct(w) / 100)}<div class="v">${weekPct(w)}%<small>Week ${n}</small></div></div>
+      <div><div class="eyebrow">${esc(w.title)}</div>
+        <div class="small muted">All 12 weeks</div>${bar(overallPct())}
+        <div class="small muted">${overallPct()}% done${rubricScore(n) !== null ? ` · rubric ${rubricScore(n)}/12` : ""}</div></div>
+    </div>
+    <div class="card"><h3>Last 7 days</h3>
+      <div class="qdays">${days.map((d) => `<div><i class="${d.act ? "on" : ""}">${d.q ? d.q.score : d.act ? icon("check") : ""}</i>${d.label}</div>`).join("")}</div>
+      <p class="small muted" style="margin:10px 0 0">Filled circles are active days; numbers are your daily quiz score.</p></div>
+    <div class="card"><h3>Week by week</h3><div class="wk-bars">${WEEKS.map((x) => `<a href="#/week/${x.week}"><span class="muted">Week ${x.week}</span>${bar(weekPct(x))}<b>${weekPct(x)}%</b></a>`).join("")}</div></div>
+    ${scoreHistory()}`;
+}
+
 function viewPlan() {
   const pos = position();
   const filters = [["all", "All", 12], ...PHASES.map((p, i) => [String(i), p.name, p.weeks.length])];
   const list = WEEKS.filter((w) => ui.planFilter === "all" || PHASES[Number(ui.planFilter)].weeks.includes(w.week));
-  return `${head({ title: "Plan", right: headRight() })}
+  return `${head({ title: "Plan", back: "#/library" })}
     ${chips(filters, ui.planFilter, "planFilter")}
     ${list.map((w) => {
       const pct = weekPct(w);
@@ -475,26 +515,29 @@ function viewQuiz() {
   if (quiz.finished) return quizResults();
   quizTimer = setInterval(updateQuizTimer, 500);
   const q = quiz.questions[quiz.i];
-  const long = q.o.some((o) => o.length > 24);
   const left = Math.max(0, Math.round((quiz.endsAt - Date.now()) / 1000));
-  const dots = quiz.questions.map((_, i) => `<i class="${i === quiz.i ? "cur" : quiz.answers[i] === undefined ? "" : quiz.answers[i] ? "ok" : "no"}"></i>`).join("");
   const done = quiz.picked !== null;
+  const ok = done && quiz.answers[quiz.i];
+  const total = quiz.questions.length;
   return `<div class="quiz">
-    <div class="row between"><a class="circle sm" href="#/today" aria-label="Close quiz">${icon("x")}</a>
+    <div class="quiz-top"><a class="circle sm" href="#/today" aria-label="Close quiz">${icon("back")}</a>
       <span class="timer-pill ${left < 60 ? "low" : ""}" id="qpill">Time left: <b id="qtime">${fmtClock(left)}</b></span><span style="width:38px"></span></div>
-    <div class="dots">${dots}</div>
-    <h2>Choose the correct answer</h2>
-    <div class="art">${mascot(done ? (quiz.answers[quiz.i] ? "cheer" : "think") : "think", done && quiz.answers[quiz.i])}</div>
-    <div class="qcount small">Question ${quiz.i + 1} of ${quiz.questions.length} · Week ${q.week}</div>
+    <div class="qprog"><div class="bar"><span style="width:${((quiz.i + (done ? 1 : 0.0)) / total) * 100}%"></span></div><small>${quiz.i + 1} / ${total}</small></div>
+    <div class="qmeta">Week ${q.week}</div>
     <div class="question-text">${esc(q.q)}</div>
-    <div class="opts ${long ? "long" : ""}">${q.o.map((o, i) => {
+    <div class="opts">${q.o.map((o, i) => {
       let cls = "";
-      if (done) cls = i === q.a ? "right" : i === quiz.picked ? "wrong" : "dim";
-      return `<button class="opt ${cls}" data-action="pick" data-i="${i}" ${done ? "disabled" : ""}>${esc(o)}</button>`;
+      let mark = "";
+      if (done) {
+        if (i === q.a) { cls = "right"; mark = icon("check"); }
+        else if (i === quiz.picked) cls = "picked";
+        else cls = "dim";
+      }
+      return `<button class="opt ${cls}" data-action="pick" data-i="${i}" ${done ? "disabled" : ""}><span class="rd">${mark}</span><span class="tx">${esc(o)}</span></button>`;
     }).join("")}</div>
-    ${done ? `<div class="why"><b>${quiz.answers[quiz.i] ? "Nice, that's right." : "Not quite."}</b>${esc(q.why)}</div>` : ""}
+    ${done ? `<div class="why ${ok ? "ok" : ""}"><span class="bulb">${icon(ok ? "check" : "bulb")}</span><div><b>${ok ? "Nice, that's right." : "Not quite."}</b>${esc(q.why)}</div></div>` : ""}
     <div class="spacer"></div>
-    <button class="btn dark wide" data-action="qnext" ${done ? "" : "disabled"}>${quiz.i === quiz.questions.length - 1 ? "See results" : "Next"}</button></div>`;
+    <button class="btn dark wide" data-action="qnext" ${done ? "" : "disabled"}>${quiz.i === total - 1 ? "See results" : "Next"}</button></div>`;
 }
 
 function updateQuizTimer() {
@@ -525,8 +568,8 @@ function quizResults() {
   const score = quiz.answers.filter(Boolean).length;
   const total = quiz.questions.length;
   const good = score >= Math.ceil(total * 0.6);
-  return `<div class="quiz">
-    <div class="row between"><a class="circle sm" href="#/today" aria-label="Close">${icon("x")}</a><span></span></div>
+  return `<div class="quiz quiz-result">
+    <div class="quiz-top"><a class="circle sm" href="#/today" aria-label="Close">${icon("x")}</a><span></span></div>
     <div class="art" style="width:240px">${mascot(good ? "cheer" : "wave", good)}</div>
     <h2>${score === total ? "Perfect round!" : good ? "Great work!" : "Good practice"}</h2>
     <p class="center muted" style="margin:0 0 18px">You got <b style="color:var(--ink)">${score} of ${total}</b> right${quiz.answers.length < total ? " before time ran out" : ""}.</p>
@@ -636,7 +679,7 @@ function viewNotes() {
   const filters = [["all", "All", state.notes.length], ...weeks.map((wk) => [String(wk), `Week ${wk}`, state.notes.filter((n) => n.week === wk).length])];
   const notes = state.notes.filter((n) => (ui.notesWeek === "all" || String(n.week) === ui.notesWeek) && (!q || (n.title + " " + n.body).toLowerCase().includes(q)))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  return `${head({ title: "Notes", right: `<button class="circle dark" data-action="newNote" aria-label="New note">${icon("plus")}</button>` })}
+  return `${head({ title: "Notes", back: "#/library", right: `<button class="circle dark" data-action="newNote" aria-label="New note">${icon("plus")}</button>` })}
     ${state.notes.length ? `<input class="search" type="search" placeholder="Search your notes" value="${esc(ui.notesQuery)}" data-input="noteSearch">${chips(filters, ui.notesWeek, "notesWeek")}` : ""}
     <div id="noteList">${notesList(notes)}</div>`;
 }
@@ -667,9 +710,9 @@ function viewProjects() {
   const filters = [["all", "All", state.projects.length], ...STATUSES.map((s, i) => [s, s, counts[i]])];
   const list = state.projects.filter((p) => ui.projFilter === "all" || p.status === ui.projFilter)
     .sort((a, b) => (a.week || 99) - (b.week || 99) || a.createdAt.localeCompare(b.createdAt));
-  return `${head({ title: "Projects", right: `<button class="circle dark" data-action="newProject" aria-label="New project">${icon("plus")}</button>` })}
+  return `${head({ title: "Projects", back: "#/library", right: `<button class="circle dark" data-action="newProject" aria-label="New project">${icon("plus")}</button>` })}
     <div class="card" style="display:flex;gap:12px;align-items:center;padding:0 18px 0 0;overflow:hidden">
-      <div style="width:150px;flex:none;background:linear-gradient(160deg,#efe7d8,#fbf6ec)">${scene("projects")}</div>
+      <div style="width:150px;flex:none;background:linear-gradient(160deg,#ecebfb,#f6f5ff)">${scene("projects")}</div>
       <div><div class="big-title" style="font-size:22px;margin:0">${counts[2]} of ${state.projects.length} shipped</div><div class="small muted">Each one is an interview story.</div>${bar(state.projects.length ? (counts[2] / state.projects.length) * 100 : 0)}</div></div>
     ${chips(filters, ui.projFilter, "projFilter")}
     ${list.map((p) => {
@@ -718,7 +761,7 @@ function viewAudio() {
   const filters = [["all", "All", state.recordings.length], ...Object.entries(kinds).map(([k, l]) => [k, l, state.recordings.filter((r) => kindOf(r) === k).length])];
   const recs = state.recordings.filter((r) => ui.audioFilter === "all" || kindOf(r) === ui.audioFilter).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const total = state.recordings.reduce((a, r) => a + (r.duration || 0), 0);
-  return `${head({ title: "Recordings", right: headRight() })}
+  return `${head({ title: "Recordings", back: "#/library" })}
     <div class="hero-wrap"><div class="card hero"><div class="hero-art"><span class="tag">${state.recordings.length} clips · ${fmtDur(total)}</span>${scene("mic")}</div>
       <div class="hero-body"><button class="play" data-action="record" data-title="Practice recording" data-ltype="general" data-lid="" data-week="${currentWeek()}" aria-label="New recording">${icon("mic")}</button>
       <h2>Practice out loud</h2><p>Project walkthroughs, interview answers and Friday drills.</p>
@@ -750,7 +793,7 @@ player.addEventListener("play", syncPlayerUi);
 function viewSettings() {
   const last = state.settings.lastBackup;
   const rem = state.settings.reminder || {};
-  return `${head({ title: "Profile", back: "#/today" })}
+  return `${head({ title: "Profile" })}
     <div class="card" style="display:flex;gap:14px;align-items:center">
       <div class="circle dark" style="width:64px;height:64px;font-size:26px">${esc(initial())}</div>
       <div style="flex:1"><input class="title-input" style="font-size:22px" placeholder="Your name" value="${esc(state.settings.name || "")}" data-input="setting" data-field="name">
@@ -767,10 +810,10 @@ function viewSettings() {
     <div class="card"><h3>Schedule</h3><label class="field"><span>Week 1 starts (Monday)</span><input type="date" id="startInput" value="${esc(state.settings.startDate || "")}"></label>
       <button class="btn wide" data-action="saveStart">Save schedule</button></div>
     <a class="card" href="#/guide" style="display:flex;gap:12px;align-items:center;font-weight:600">${icon("book")} <span style="flex:1">Guide, rubric and free resources</span>${icon("chev")}</a>
-    <p class="small muted center">Roadmap Tracker 1.1 · ${state.notes.length} notes · ${state.projects.length} projects · ${state.recordings.length} recordings</p>`;
+    <p class="small muted center">Roadmap Tracker 1.2 · ${state.notes.length} notes · ${state.projects.length} projects · ${state.recordings.length} recordings</p>`;
 }
 function viewGuide() {
-  return `${head({ title: "Guide", back: "#/settings" })}${Object.values(roadmap.guide).map((s) => `<div class="card prose">${mdb(s)}</div>`).join("")}`;
+  return `${head({ title: "Guide", back: "#/library" })}${Object.values(roadmap.guide).map((s) => `<div class="card prose">${mdb(s)}</div>`).join("")}`;
 }
 
 // ---------- sheets ----------

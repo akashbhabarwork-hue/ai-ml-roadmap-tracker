@@ -8,7 +8,7 @@
   "plugins": {
     "LocalNotifications": {
       "smallIcon": "ic_stat_notify",
-      "iconColor": "#FFC845"
+      "iconColor": "#6A6EE8"
     }
   }
 }

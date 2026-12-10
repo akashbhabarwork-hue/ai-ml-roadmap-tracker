@@ -10,6 +10,8 @@ Android app for the 12-week AI/ML Engineer interview roadmap: daily tasks, weekl
 
 ## Features
 
+- **Topic guides**: every Mon–Fri topic (60 in total) opens a page with a subtopic checklist, what interviewers probe, common mistakes, and videos, docs and practice links (`src/topics/`).
+
 - **Daily Quiz**: 5 timed multiple-choice questions from the weeks you've reached, with explanations, XP and a streak.
 - **Mock drill**: one interview question, a 2-minute recorded answer, then a confidence rating.
 - **Focus timer**: 25/40/60-minute sessions with keep-awake and a finish notification.

@@ -1,0 +1,547 @@
+{
+ "9.Mon": {
+  "sub": [
+   "Framework: requirements → estimates → API → data model → high-level design → deep dive → bottlenecks",
+   "Functional vs non-functional requirements",
+   "Back-of-envelope estimates (QPS, storage)",
+   "Load balancers and stateless services",
+   "Caching: cache-aside, TTLs, invalidation",
+   "Message queues (SQS), retries, idempotency",
+   "SQL vs NoSQL; sharding and replication; CAP"
+  ],
+  "focus": [
+   "Clarify requirements before drawing anything",
+   "Map your own work system onto the same boxes",
+   "State trade-offs out loud"
+  ],
+  "mistakes": [
+   "Jumping to a database choice in the first minute",
+   "No numbers at all"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "System Design Primer",
+    "u": "https://github.com/donnemartin/system-design-primer"
+   },
+   {
+    "k": "video",
+    "t": "ByteByteGo: system design basics",
+    "u": "https://www.youtube.com/results?search_query=bytebytego+system+design+interview"
+   },
+   {
+    "k": "video",
+    "t": "Design a URL shortener",
+    "u": "https://www.youtube.com/results?search_query=system+design+url+shortener"
+   }
+  ]
+ },
+ "9.Tue": {
+  "sub": [
+   "Merge Intervals",
+   "Product of Array Except Self",
+   "Subarray Sum Equals K (prefix sums + hash map)",
+   "Word Search (backtracking)"
+  ],
+  "focus": [
+   "Name the pattern before coding each"
+  ],
+  "mistakes": [
+   "Missing the prefix-sum count initialisation {0: 1}"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: Merge Intervals",
+    "u": "https://leetcode.com/problems/merge-intervals/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Subarray Sum Equals K",
+    "u": "https://leetcode.com/problems/subarray-sum-equals-k/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Product of Array Except Self",
+    "u": "https://leetcode.com/problems/product-of-array-except-self/"
+   }
+  ]
+ },
+ "9.Wed": {
+  "sub": [
+   "Tokenisation (BPE) and embeddings",
+   "Scaled dot-product attention softmax(QKᵀ/√d)V",
+   "Why divide by √d",
+   "Multi-head attention",
+   "Positional encodings: sinusoidal, RoPE idea",
+   "Residual + LayerNorm (pre-norm), feed-forward block",
+   "Encoder vs decoder vs encoder-decoder; causal mask",
+   "KV cache and O(n²) attention cost"
+  ],
+  "focus": [
+   "Compute attention by hand for 3 tokens with 2-d vectors",
+   "Write the tensor shapes for multi-head attention (B, T, C, heads)"
+  ],
+  "mistakes": [
+   "Saying Q, K, V are different inputs in self-attention (they're projections of the same input)"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "The Illustrated Transformer (Jay Alammar)",
+    "u": "https://jalammar.github.io/illustrated-transformer/"
+   },
+   {
+    "k": "video",
+    "t": "3Blue1Brown: Attention in transformers",
+    "u": "https://www.youtube.com/results?search_query=3blue1brown+attention+in+transformers+visually+explained"
+   },
+   {
+    "k": "doc",
+    "t": "Dive into Deep Learning: attention & transformers",
+    "u": "https://d2l.ai/chapter_attention-mechanisms-and-transformers/"
+   },
+   {
+    "k": "video",
+    "t": "Karpathy: Let's build GPT from scratch",
+    "u": "https://www.youtube.com/results?search_query=karpathy+let%27s+build+gpt+from+scratch"
+   }
+  ]
+ },
+ "9.Thu": {
+  "sub": [
+   "`scaled_dot_product_attention` function",
+   "`MultiHeadAttention` module",
+   "One decoder `Block` (attention + MLP + residuals + norm)",
+   "Causal mask test"
+  ],
+  "focus": [
+   "Future positions get exactly zero weight"
+  ],
+  "mistakes": [
+   "Masking after softmax instead of before (use −inf)"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Karpathy: Neural Networks Zero to Hero",
+    "u": "https://karpathy.ai/zero-to-hero.html"
+   },
+   {
+    "k": "doc",
+    "t": "nanoGPT (reference implementation)",
+    "u": "https://github.com/karpathy/nanoGPT"
+   }
+  ]
+ },
+ "9.Fri": {
+  "sub": [
+   "Answer the 7 Week 9 questions out loud",
+   "Explain self-attention with an example sentence in 2 minutes"
+  ],
+  "focus": [
+   "Use \"it\" referring back to \"animal\" as the intuition"
+  ],
+  "mistakes": [
+   "Reciting the formula without the intuition"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "The Illustrated Transformer",
+    "u": "https://jalammar.github.io/illustrated-transformer/"
+   }
+  ]
+ },
+ "10.Mon": {
+  "sub": [
+   "Business goal → ML framing",
+   "Data: sources, labelling, feedback loops",
+   "Features and baselines",
+   "Offline metrics vs online metrics",
+   "Serving: batch vs online, latency budget",
+   "Monitoring: data drift, concept drift",
+   "Retraining strategy"
+  ],
+  "focus": [
+   "Design \"vehicle damage detection for an insurance app\" end to end in 30 minutes"
+  ],
+  "mistakes": [
+   "Talking only about the model and skipping data and monitoring"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Chip Huyen: ML Interviews Book (ML system design)",
+    "u": "https://huyenchip.com/ml-interviews-book/"
+   },
+   {
+    "k": "doc",
+    "t": "Google: Rules of Machine Learning",
+    "u": "https://developers.google.com/machine-learning/guides/rules-of-ml"
+   },
+   {
+    "k": "video",
+    "t": "ML system design interview walkthrough",
+    "u": "https://www.youtube.com/results?search_query=machine+learning+system+design+interview+walkthrough"
+   }
+  ]
+ },
+ "10.Tue": {
+  "sub": [
+   "LRU cache: hash map + doubly linked list",
+   "Token-bucket rate limiter class",
+   "pytest tests for both"
+  ],
+  "focus": [
+   "O(1) get and put, explained with the two structures"
+  ],
+  "mistakes": [
+   "Using `OrderedDict` without being able to explain what it does underneath"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: LRU Cache",
+    "u": "https://leetcode.com/problems/lru-cache/"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: LRU Cache",
+    "u": "https://www.youtube.com/results?search_query=neetcode+lru+cache"
+   },
+   {
+    "k": "video",
+    "t": "Rate limiter: token bucket explained",
+    "u": "https://www.youtube.com/results?search_query=token+bucket+rate+limiter+explained"
+   }
+  ]
+ },
+ "10.Wed": {
+  "sub": [
+   "Pretraining → SFT → preference tuning (RLHF, DPO)",
+   "Decoding: greedy, temperature, top-k, top-p",
+   "Context window and token cost",
+   "Prompting: few-shot, chain-of-thought, system prompts",
+   "Structured outputs and tool/function calling",
+   "Agents and LangGraph state graphs",
+   "Prompting vs RAG vs fine-tuning",
+   "LoRA/QLoRA and quantisation; hallucination causes"
+  ],
+  "focus": [
+   "A one-page decision guide: prompt vs RAG vs fine-tune, with cost and data needs",
+   "Explain LoRA in 60 seconds"
+  ],
+  "mistakes": [
+   "Recommending fine-tuning for knowledge that changes often"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Hugging Face LLM Course",
+    "u": "https://huggingface.co/learn/llm-course/chapter1/1"
+   },
+   {
+    "k": "doc",
+    "t": "Hugging Face PEFT (LoRA) docs",
+    "u": "https://huggingface.co/docs/peft"
+   },
+   {
+    "k": "video",
+    "t": "Karpathy: Intro to Large Language Models",
+    "u": "https://www.youtube.com/results?search_query=karpathy+intro+to+large+language+models"
+   },
+   {
+    "k": "doc",
+    "t": "LangGraph docs",
+    "u": "https://docs.langchain.com/oss/python/langgraph/overview"
+   }
+  ]
+ },
+ "10.Thu": {
+  "sub": [
+   "Structured JSON output validated with Pydantic",
+   "Retry with exponential backoff on validation failure",
+   "One tool call (calculator or DB lookup)",
+   "Token and cost logging"
+  ],
+  "focus": [
+   "Never trust raw LLM output without validation"
+  ],
+  "mistakes": [
+   "API keys in code instead of environment variables"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Pydantic docs",
+    "u": "https://docs.pydantic.dev/latest/"
+   },
+   {
+    "k": "doc",
+    "t": "Tenacity (retries) docs",
+    "u": "https://tenacity.readthedocs.io/en/latest/"
+   }
+  ]
+ },
+ "10.Fri": {
+  "sub": [
+   "Answer the 7 Week 10 questions out loud",
+   "LoRA in 60 seconds, then handle a follow-up question"
+  ],
+  "focus": [
+   "Client-friendly explanations for consulting-style roles"
+  ],
+  "mistakes": [
+   "Overclaiming what an LLM can guarantee"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "LoRA explained",
+    "u": "https://www.youtube.com/results?search_query=lora+low+rank+adaptation+explained"
+   }
+  ]
+ },
+ "11.Mon": {
+  "sub": [
+   "Ingestion: parsing, chunking, embedding, upserts, re-indexing",
+   "Vector DB choices and metadata filters",
+   "ANN indexes (HNSW, IVF): recall vs latency",
+   "Access control per document/user",
+   "Caching embeddings and responses",
+   "Scaling to millions of documents with async ingestion"
+  ],
+  "focus": [
+   "Design document Q&A for 5 million PDFs with per-user permissions"
+  ],
+  "mistakes": [
+   "Filtering permissions after retrieval and leaking content into prompts"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Pinecone: what is a vector database",
+    "u": "https://www.pinecone.io/learn/vector-database/"
+   },
+   {
+    "k": "doc",
+    "t": "FAISS wiki",
+    "u": "https://github.com/facebookresearch/faiss/wiki"
+   },
+   {
+    "k": "video",
+    "t": "HNSW explained",
+    "u": "https://www.youtube.com/results?search_query=hnsw+algorithm+explained+vector+search"
+   }
+  ]
+ },
+ "11.Tue": {
+  "sub": [
+   "Cosine similarity in NumPy",
+   "Top-k with `heapq`",
+   "Recursive character chunker with overlap",
+   "Simple BM25 scorer",
+   "Unit tests for each"
+  ],
+  "focus": [
+   "Know the BM25 formula's parts: term frequency, IDF, length normalisation"
+  ],
+  "mistakes": [
+   "Forgetting to normalise vectors before dot-product similarity"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "BM25 (Wikipedia: Okapi BM25)",
+    "u": "https://en.wikipedia.org/wiki/Okapi_BM25"
+   },
+   {
+    "k": "video",
+    "t": "BM25 explained",
+    "u": "https://www.youtube.com/results?search_query=bm25+explained"
+   }
+  ]
+ },
+ "11.Wed": {
+  "sub": [
+   "Embeddings and similarity",
+   "Chunking: fixed, recursive, semantic, by structure",
+   "Dense vs sparse vs hybrid search; reciprocal rank fusion",
+   "Cross-encoder rerankers",
+   "Query rewriting and HyDE",
+   "Context assembly and citations",
+   "Failure modes: wrong chunk, lost in the middle, stale data",
+   "Evaluation: recall@k, MRR, faithfulness, answer relevance"
+  ],
+  "focus": [
+   "Mark where each failure mode enters the pipeline and which metric catches it"
+  ],
+  "mistakes": [
+   "Judging RAG only by reading a few answers"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Sentence-Transformers docs (embeddings, rerankers)",
+    "u": "https://sbert.net/"
+   },
+   {
+    "k": "doc",
+    "t": "Ragas docs (RAG evaluation)",
+    "u": "https://docs.ragas.io/"
+   },
+   {
+    "k": "video",
+    "t": "RAG from scratch",
+    "u": "https://www.youtube.com/results?search_query=rag+from+scratch+langchain"
+   },
+   {
+    "k": "video",
+    "t": "Hybrid search and reranking explained",
+    "u": "https://www.youtube.com/results?search_query=hybrid+search+reranking+rag+explained"
+   }
+  ]
+ },
+ "11.Thu": {
+  "sub": [
+   "Index 20–50 docs with an open-source embedding model",
+   "Local vector store (FAISS or Chroma)",
+   "Answer with source citations"
+  ],
+  "focus": [
+   "Citations point to the exact chunk used"
+  ],
+  "mistakes": [
+   "Chunks with no metadata, so citations are impossible"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Chroma docs",
+    "u": "https://docs.trychroma.com/"
+   },
+   {
+    "k": "doc",
+    "t": "FAISS wiki",
+    "u": "https://github.com/facebookresearch/faiss/wiki"
+   }
+  ]
+ },
+ "11.Fri": {
+  "sub": [
+   "Answer the 7 Week 11 questions out loud",
+   "10-minute whiteboard of the Monday RAG design, recorded"
+  ],
+  "focus": [
+   "Cover ingestion, retrieval, generation, evaluation, permissions"
+  ],
+  "mistakes": [
+   "Forgetting cost and latency"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "System Design Primer",
+    "u": "https://github.com/donnemartin/system-design-primer"
+   }
+  ]
+ },
+ "12.Mon": {
+  "sub": [
+   "2 timed mediums in 40 minutes, talking aloud",
+   "5 rapid Python questions: GIL, decorators, generators, mutability, SOLID"
+  ],
+  "focus": [
+   "Restate, example, brute force, optimise, code, test"
+  ],
+  "mistakes": [
+   "Silent coding"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "NeetCode 150 list",
+    "u": "https://neetcode.io/practice"
+   }
+  ]
+ },
+ "12.Tue": {
+  "sub": [
+   "15 rapid-fire questions: regression, metrics, trees, backprop, optimisers, CNNs",
+   "Re-answer anything scored under 3/5"
+  ],
+  "focus": [
+   "Short, structured answers"
+  ],
+  "mistakes": [
+   "Long rambling answers to simple questions"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Chip Huyen: ML Interviews Book",
+    "u": "https://huyenchip.com/ml-interviews-book/"
+   }
+  ]
+ },
+ "12.Wed": {
+  "sub": [
+   "20-minute YOLO experiment deep dive",
+   "20-minute RAG/LLM design deep dive",
+   "\"How would you improve it?\" and \"what failed?\""
+  ],
+  "focus": [
+   "Numbers in every answer"
+  ],
+  "mistakes": [
+   "Not knowing your own project's metrics"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Ultralytics docs",
+    "u": "https://docs.ultralytics.com/"
+   }
+  ]
+ },
+ "12.Thu": {
+  "sub": [
+   "One full 40-minute design: real-time vehicle damage assessment or an LLM support assistant"
+  ],
+  "focus": [
+   "Use the framework and state trade-offs"
+  ],
+  "mistakes": [
+   "Skipping requirements and estimates"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "System Design Primer",
+    "u": "https://github.com/donnemartin/system-design-primer"
+   }
+  ]
+ },
+ "12.Fri": {
+  "sub": [
+   "6 STAR stories",
+   "Tell me about yourself",
+   "Why leave? Why this company?",
+   "Salary expectations"
+  ],
+  "focus": [
+   "Re-record the 2 weakest answers"
+  ],
+  "mistakes": [
+   "Negative talk about current or past employers"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "Behavioural interview prep with STAR",
+    "u": "https://www.youtube.com/results?search_query=behavioral+interview+star+method+examples"
+   }
+  ]
+ }
+}

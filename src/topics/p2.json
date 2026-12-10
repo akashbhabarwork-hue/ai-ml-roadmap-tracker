@@ -1,0 +1,618 @@
+{
+ "5.Mon": {
+  "sub": [
+   "Binary tree node and terminology (depth, height, leaf)",
+   "BST property and in-order = sorted",
+   "DFS: pre-, in-, post-order (recursive)",
+   "Iterative DFS with an explicit stack",
+   "BFS with `collections.deque`, level by level",
+   "When BFS beats DFS"
+  ],
+  "focus": [
+   "Write all four traversal orders for a 7-node tree by hand",
+   "Know the time and space cost of each traversal"
+  ],
+  "mistakes": [
+   "Confusing tree height with depth",
+   "Using a list's `pop(0)` instead of `deque.popleft()`"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "collections.deque docs",
+    "u": "https://docs.python.org/3/library/collections.html#collections.deque"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: trees playlist",
+    "u": "https://www.youtube.com/results?search_query=neetcode+binary+tree+traversal"
+   },
+   {
+    "k": "practice",
+    "t": "NeetCode roadmap: Trees",
+    "u": "https://neetcode.io/roadmap"
+   }
+  ]
+ },
+ "5.Tue": {
+  "sub": [
+   "Invert Binary Tree",
+   "Maximum Depth",
+   "Same Tree",
+   "Level Order Traversal",
+   "Validate BST (with bounds)",
+   "Lowest Common Ancestor of a BST"
+  ],
+  "focus": [
+   "Pass bounds down for Validate BST rather than only comparing children",
+   "Return values vs global state in recursion"
+  ],
+  "mistakes": [
+   "Validating BST by checking only parent–child pairs"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: Validate Binary Search Tree",
+    "u": "https://leetcode.com/problems/validate-binary-search-tree/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Binary Tree Level Order Traversal",
+    "u": "https://leetcode.com/problems/binary-tree-level-order-traversal/"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: Validate BST",
+    "u": "https://www.youtube.com/results?search_query=neetcode+validate+binary+search+tree"
+   }
+  ]
+ },
+ "5.Wed": {
+  "sub": [
+   "Perceptron → multi-layer perceptron",
+   "Forward pass with tensor shapes",
+   "Activations: sigmoid, tanh, ReLU, GELU, softmax",
+   "Vanishing and exploding gradients",
+   "Losses: MSE, BCE, categorical cross-entropy",
+   "Computational graph",
+   "Backprop as repeated chain rule"
+  ],
+  "focus": [
+   "Do one forward + backward pass by hand for a 2-2-1 network",
+   "Write the shape of every tensor",
+   "Explain why non-linearity is required"
+  ],
+  "mistakes": [
+   "Applying softmax then a loss that already includes it",
+   "Initialising all weights to zero"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "3Blue1Brown: Neural networks series",
+    "u": "https://www.youtube.com/results?search_query=3blue1brown+neural+networks+backpropagation"
+   },
+   {
+    "k": "doc",
+    "t": "CS231n: backpropagation notes",
+    "u": "https://cs231n.github.io/optimization-2/"
+   },
+   {
+    "k": "video",
+    "t": "Karpathy: micrograd (building backprop)",
+    "u": "https://www.youtube.com/results?search_query=karpathy+micrograd+spelled+out+intro+backpropagation"
+   },
+   {
+    "k": "doc",
+    "t": "Dive into Deep Learning (free online book)",
+    "u": "https://d2l.ai/"
+   }
+  ]
+ },
+ "5.Thu": {
+  "sub": [
+   "2-layer MLP in NumPy: Linear → ReLU → Linear → softmax-CE",
+   "Backward pass for each layer",
+   "Numerical gradient checking",
+   "Train on sklearn digits"
+  ],
+  "focus": [
+   "Gradient check relative error < 1e-5",
+   "Cache forward values needed for backward"
+  ],
+  "mistakes": [
+   "Wrong axis when summing gradients for the bias",
+   "Unstable softmax (subtract the max first)"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "CS231n: gradient checking (neural nets notes)",
+    "u": "https://cs231n.github.io/neural-networks-3/"
+   },
+   {
+    "k": "video",
+    "t": "Neural network from scratch in NumPy",
+    "u": "https://www.youtube.com/results?search_query=neural+network+from+scratch+numpy+mnist"
+   }
+  ]
+ },
+ "5.Fri": {
+  "sub": [
+   "Answer the 7 Week 5 questions out loud",
+   "3-minute whiteboard explanation of backprop, recorded"
+  ],
+  "focus": [
+   "Draw while you talk",
+   "Count filler words on the replay"
+  ],
+  "mistakes": [
+   "Jumping into equations before the intuition"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "3Blue1Brown: What is backpropagation really doing?",
+    "u": "https://www.youtube.com/results?search_query=3blue1brown+what+is+backpropagation+really+doing"
+   }
+  ]
+ },
+ "6.Mon": {
+  "sub": [
+   "Heap property; `heapq` push/pop/heapify",
+   "Min-heap of size k for top-k largest",
+   "Max-heap trick with negated values",
+   "NumPy vectorisation and broadcasting rules",
+   "Why Python loops are slow"
+  ],
+  "focus": [
+   "Top-k in O(n log k)",
+   "Rewrite a loop as vectorised NumPy and time both"
+  ],
+  "mistakes": [
+   "Sorting the whole array when only k items are needed"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "heapq docs",
+    "u": "https://docs.python.org/3/library/heapq.html"
+   },
+   {
+    "k": "doc",
+    "t": "NumPy: broadcasting",
+    "u": "https://numpy.org/doc/stable/user/basics.broadcasting.html"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: heap / priority queue",
+    "u": "https://www.youtube.com/results?search_query=neetcode+heap+priority+queue"
+   }
+  ]
+ },
+ "6.Tue": {
+  "sub": [
+   "Kth Largest Element in an Array",
+   "Top K Frequent Elements (heap and bucket sort)",
+   "K Closest Points to Origin",
+   "Last Stone Weight"
+  ],
+  "focus": [
+   "Solve Top K Frequent two ways and compare complexity"
+  ],
+  "mistakes": [
+   "Pushing all n items into the heap without capping at k"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: Top K Frequent Elements",
+    "u": "https://leetcode.com/problems/top-k-frequent-elements/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: K Closest Points to Origin",
+    "u": "https://leetcode.com/problems/k-closest-points-to-origin/"
+   }
+  ]
+ },
+ "6.Wed": {
+  "sub": [
+   "Tensors, devices, `requires_grad`, autograd",
+   "`nn.Module`, parameters, `forward`",
+   "`Dataset` and `DataLoader`",
+   "`train()` vs `eval()`, `torch.no_grad()`",
+   "Optimisers: SGD, momentum, Adam, AdamW",
+   "LR schedules: step, cosine, warmup",
+   "BatchNorm vs LayerNorm, dropout, weight decay",
+   "Weight init: Xavier, He"
+  ],
+  "focus": [
+   "Write the 5-step training loop from memory",
+   "Explain why `model.eval()` matters",
+   "Adam vs SGD trade-offs"
+  ],
+  "mistakes": [
+   "Forgetting `zero_grad()`",
+   "Evaluating without `no_grad()` and running out of memory"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "PyTorch: Learn the Basics",
+    "u": "https://pytorch.org/tutorials/beginner/basics/intro.html"
+   },
+   {
+    "k": "doc",
+    "t": "torch.optim docs",
+    "u": "https://pytorch.org/docs/stable/optim.html"
+   },
+   {
+    "k": "video",
+    "t": "PyTorch for deep learning (full course)",
+    "u": "https://www.youtube.com/results?search_query=pytorch+for+deep+learning+full+course"
+   },
+   {
+    "k": "doc",
+    "t": "Dive into Deep Learning (free online book)",
+    "u": "https://d2l.ai/"
+   }
+  ]
+ },
+ "6.Thu": {
+  "sub": [
+   "Rebuild the MLP as an `nn.Module`",
+   "Custom `Dataset` for Fashion-MNIST",
+   "Device handling (CPU/GPU)",
+   "Accuracy on a validation split"
+  ],
+  "focus": [
+   "Clean separation of data, model and training loop"
+  ],
+  "mistakes": [
+   "Tensors and model on different devices"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "PyTorch: Datasets & DataLoaders",
+    "u": "https://pytorch.org/tutorials/beginner/basics/data_tutorial.html"
+   },
+   {
+    "k": "doc",
+    "t": "PyTorch: Build the neural network",
+    "u": "https://pytorch.org/tutorials/beginner/basics/buildmodel_tutorial.html"
+   }
+  ]
+ },
+ "6.Fri": {
+  "sub": [
+   "Answer the 7 Week 6 questions out loud",
+   "Explain Adam in 90 seconds to an interviewer, then in 30 seconds to a manager"
+  ],
+  "focus": [
+   "Same idea at two levels of detail"
+  ],
+  "mistakes": [
+   "Using the same jargon for both audiences"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "Optimisers explained: SGD, momentum, Adam",
+    "u": "https://www.youtube.com/results?search_query=optimizers+explained+sgd+momentum+adam"
+   }
+  ]
+ },
+ "7.Mon": {
+  "sub": [
+   "Adjacency list vs matrix",
+   "BFS/DFS on graphs and grids",
+   "Visited sets and marking",
+   "Topological sort (Kahn's algorithm)",
+   "Cycle detection in directed graphs",
+   "Turning word problems into graphs"
+  ],
+  "focus": [
+   "Identify nodes, edges and direction before coding"
+  ],
+  "mistakes": [
+   "Marking visited too late and revisiting nodes"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "NeetCode: graph problems",
+    "u": "https://www.youtube.com/results?search_query=neetcode+graph+bfs+dfs"
+   },
+   {
+    "k": "video",
+    "t": "Topological sort (Kahn's algorithm)",
+    "u": "https://www.youtube.com/results?search_query=topological+sort+kahns+algorithm"
+   },
+   {
+    "k": "practice",
+    "t": "NeetCode roadmap: Graphs",
+    "u": "https://neetcode.io/roadmap"
+   }
+  ]
+ },
+ "7.Tue": {
+  "sub": [
+   "Number of Islands",
+   "Clone Graph",
+   "Rotting Oranges (multi-source BFS)",
+   "Course Schedule (topological sort)"
+  ],
+  "focus": [
+   "Multi-source BFS for \"minutes until\" problems"
+  ],
+  "mistakes": [
+   "Mutating the input grid without saying so"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: Number of Islands",
+    "u": "https://leetcode.com/problems/number-of-islands/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Course Schedule",
+    "u": "https://leetcode.com/problems/course-schedule/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Rotting Oranges",
+    "u": "https://leetcode.com/problems/rotting-oranges/"
+   }
+  ]
+ },
+ "7.Wed": {
+  "sub": [
+   "Convolution: kernel, stride, padding, channels",
+   "Output size: (W − K + 2P)/S + 1",
+   "Parameters: (K×K×C_in + 1)×C_out",
+   "Pooling and receptive field",
+   "1×1 convolutions",
+   "LeNet → VGG → ResNet (skip connections)",
+   "Depthwise-separable convs (MobileNet)",
+   "Transfer learning, freezing, augmentation"
+  ],
+  "focus": [
+   "Compute shapes and parameter counts by hand",
+   "Explain why residuals let very deep nets train"
+  ],
+  "mistakes": [
+   "Forgetting the bias in parameter counts",
+   "Fine-tuning everything with a large LR and destroying pretrained features"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "CS231n: convolutional networks",
+    "u": "https://cs231n.github.io/convolutional-networks/"
+   },
+   {
+    "k": "doc",
+    "t": "Dive into Deep Learning: ResNet",
+    "u": "https://d2l.ai/chapter_convolutional-modern/resnet.html"
+   },
+   {
+    "k": "video",
+    "t": "CNNs explained visually",
+    "u": "https://www.youtube.com/results?search_query=convolutional+neural+network+explained+visually"
+   },
+   {
+    "k": "doc",
+    "t": "PyTorch: transfer learning tutorial",
+    "u": "https://pytorch.org/tutorials/beginner/transfer_learning_tutorial.html"
+   }
+  ]
+ },
+ "7.Thu": {
+  "sub": [
+   "3-block CNN for CIFAR-10 (subset)",
+   "Augmentation: flip, random crop",
+   "Compare with and without augmentation",
+   "Check shapes with `torchinfo.summary`"
+  ],
+  "focus": [
+   "Your hand calculations match torchinfo"
+  ],
+  "mistakes": [
+   "Applying augmentation to the validation set"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "PyTorch: training a classifier (CIFAR-10)",
+    "u": "https://pytorch.org/tutorials/beginner/blitz/cifar10_tutorial.html"
+   },
+   {
+    "k": "doc",
+    "t": "torchvision transforms",
+    "u": "https://pytorch.org/vision/stable/transforms.html"
+   }
+  ]
+ },
+ "7.Fri": {
+  "sub": [
+   "Answer the 7 Week 7 questions out loud",
+   "Draw and explain a residual block in 2 minutes"
+  ],
+  "focus": [
+   "Use shapes and numbers in your explanation"
+  ],
+  "mistakes": [
+   "Describing ResNet without saying what problem it solves"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "ResNet explained",
+    "u": "https://www.youtube.com/results?search_query=resnet+residual+networks+explained"
+   }
+  ]
+ },
+ "8.Mon": {
+  "sub": [
+   "Overlapping subproblems and optimal substructure",
+   "Top-down memoisation with `functools.lru_cache`",
+   "Bottom-up tabulation",
+   "4 steps: state, recurrence, base case, order",
+   "1D DP patterns"
+  ],
+  "focus": [
+   "Write the recurrence before any code"
+  ],
+  "mistakes": [
+   "Starting with code and guessing the table"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "functools.lru_cache docs",
+    "u": "https://docs.python.org/3/library/functools.html#functools.lru_cache"
+   },
+   {
+    "k": "video",
+    "t": "freeCodeCamp: Dynamic programming course",
+    "u": "https://www.youtube.com/results?search_query=freecodecamp+dynamic+programming+course"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: 1-D dynamic programming",
+    "u": "https://www.youtube.com/results?search_query=neetcode+1d+dynamic+programming"
+   }
+  ]
+ },
+ "8.Tue": {
+  "sub": [
+   "Climbing Stairs",
+   "House Robber",
+   "Coin Change",
+   "Longest Increasing Subsequence",
+   "Each solved top-down, then bottom-up"
+  ],
+  "focus": [
+   "Explain why greedy fails for Coin Change"
+  ],
+  "mistakes": [
+   "Wrong initial value (0 vs infinity) in min-DP"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: Coin Change",
+    "u": "https://leetcode.com/problems/coin-change/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: House Robber",
+    "u": "https://leetcode.com/problems/house-robber/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Longest Increasing Subsequence",
+    "u": "https://leetcode.com/problems/longest-increasing-subsequence/"
+   }
+  ]
+ },
+ "8.Wed": {
+  "sub": [
+   "One-stage vs two-stage detectors",
+   "Anchor-based vs anchor-free",
+   "Backbone → neck (FPN/PAN) → head",
+   "Multi-scale outputs for small/large objects",
+   "IoU, GIoU, CIoU",
+   "NMS and its failure cases",
+   "YOLOv8-style losses: box, classification, DFL",
+   "mAP@0.5 vs mAP@0.5:0.95"
+  ],
+  "focus": [
+   "Draw YOLO from image to final boxes",
+   "Say where each loss applies",
+   "Suggest changes for small objects"
+  ],
+  "mistakes": [
+   "Quoting mAP without saying which IoU threshold"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Ultralytics docs: YOLO models",
+    "u": "https://docs.ultralytics.com/models/"
+   },
+   {
+    "k": "doc",
+    "t": "Ultralytics: performance metrics guide",
+    "u": "https://docs.ultralytics.com/guides/yolo-performance-metrics/"
+   },
+   {
+    "k": "video",
+    "t": "YOLO architecture explained",
+    "u": "https://www.youtube.com/results?search_query=yolov8+architecture+explained"
+   },
+   {
+    "k": "video",
+    "t": "mAP explained for object detection",
+    "u": "https://www.youtube.com/results?search_query=mean+average+precision+object+detection+explained"
+   }
+  ]
+ },
+ "8.Thu": {
+  "sub": [
+   "IoU in NumPy",
+   "NMS in NumPy, tested against `torchvision.ops.nms`",
+   "Read an Ultralytics model YAML line by line",
+   "`[from, repeats, module, args]` and scale multipliers",
+   "Which indices feed the detection head"
+  ],
+  "focus": [
+   "Your NMS output matches torchvision's"
+  ],
+  "mistakes": [
+   "Boxes in the wrong format (xywh vs xyxy)"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "torchvision.ops.nms",
+    "u": "https://pytorch.org/vision/stable/generated/torchvision.ops.nms.html"
+   },
+   {
+    "k": "doc",
+    "t": "Ultralytics: model YAML configuration",
+    "u": "https://docs.ultralytics.com/guides/model-yaml-config/"
+   },
+   {
+    "k": "doc",
+    "t": "Ultralytics GitHub: model configs",
+    "u": "https://github.com/ultralytics/ultralytics/tree/main/ultralytics/cfg/models"
+   }
+  ]
+ },
+ "8.Fri": {
+  "sub": [
+   "15 min DL theory: backprop, optimisers, CNN shapes",
+   "15 min one DP problem",
+   "20 min deep dive on your YOLO project",
+   "10 min behavioural"
+  ],
+  "focus": [
+   "Your YOLO story with numbers: dataset, mAP, latency, what you changed"
+  ],
+  "mistakes": [
+   "Describing training commands instead of decisions and results"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Chip Huyen: ML Interviews Book",
+    "u": "https://huyenchip.com/ml-interviews-book/"
+   }
+  ]
+ }
+}

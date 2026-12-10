@@ -324,3 +324,27 @@ body.focus-mode .tabbar { display: none; }
 .toast { position: fixed; left: 50%; bottom: calc(96px + var(--bottom)); transform: translate(-50%, 20px); opacity: 0; pointer-events: none;
   background: var(--ink); color: #fff; padding: 12px 18px; border-radius: 24px; font-size: 14.5px; transition: .25s; max-width: 90vw; z-index: 60; text-align: center; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* topic guide */
+.bubble { width: 44px; height: 44px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.bubble.b1 { background: var(--honey-soft); } .bubble.b2 { background: var(--lav); color: var(--lav-ink); } .bubble.b3 { background: var(--mint); color: var(--mint-ink); }
+.bubble .ic { width: 20px; height: 20px; }
+.topic-link { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin: 0 0 12px; border-radius: 22px; background: #f7f1e4; }
+.topic-link > .ic:first-child { color: var(--lav-ink); }
+.topic-link span { flex: 1; line-height: 1.3; }
+.topic-link small { color: var(--muted); font-size: 13px; }
+a.db { display: block; border-radius: 16px; margin: -6px -8px; padding: 6px 8px; }
+a.db:active { background: #f7f1e4; }
+.open-topic { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; padding: 5px 12px 5px 10px; border-radius: 16px; background: var(--lav); color: var(--lav-ink); font-size: 13px; font-weight: 600; }
+.open-topic .ic { width: 15px; height: 15px; }
+.pts { list-style: none; padding: 0; margin: 4px 0 0; }
+.pts li { position: relative; padding: 7px 0 7px 22px; border-top: 1px solid var(--line); }
+.pts li:first-child { border-top: 0; }
+.pts li::before { content: ""; position: absolute; left: 4px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: var(--honey); }
+.warn-card .pts li::before { background: #f3a493; }
+.focus-card { background: linear-gradient(160deg, #fff, #fff8e6); }
+.res-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 0; border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; }
+.res-row:first-of-type { border-top: 0; }
+.res-row .rb { flex: 1; min-width: 0; line-height: 1.3; }
+.res-row .rb small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.res-row > .ic { color: var(--muted); }

@@ -2,8 +2,12 @@ import { marked } from "marked";
 import { Capacitor } from "@capacitor/core";
 import { Haptics, ImpactStyle, NotificationType } from "@capacitor/haptics";
 import { LocalNotifications } from "@capacitor/local-notifications";
+import { Browser } from "@capacitor/browser";
 import roadmap from "./roadmap.json";
 import quizBank from "./quiz.json";
+import topicsP1 from "./topics/p1.json";
+import topicsP2 from "./topics/p2.json";
+import topicsP3 from "./topics/p3.json";
 import * as db from "./db.js";
 import { Recorder, extForMime } from "./recorder.js";
 import { exportBackup, restoreBackup, shareBlob } from "./backup.js";
@@ -39,6 +43,9 @@ const XP = { item: 10, project: 25, quizCorrect: 15, recording: 5, note: 3 };
 const REMINDER_ID = 101;
 const FOCUS_NOTIFY_ID = 202;
 const WEEKS = roadmap.weeks;
+const TOPICS = { ...topicsP1, ...topicsP2, ...topicsP3 };
+const TOPIC_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
+const RES_KINDS = { doc: ["book", "Read", "b2"], video: ["play", "Watch", "b1"], practice: ["bolt", "Practise", "b3"] };
 
 // ---------- state ----------
 const state = { settings: {}, progress: {}, notes: [], projects: [], recordings: [] };
@@ -163,7 +170,7 @@ function rubricScore(n) {
   return r.reduce((a, v) => a + (v || 0), 0);
 }
 function xpTotal() {
-  const items = Object.entries(state.progress).filter(([k, v]) => v === true && /^w\d+\.(day|sun|pass)/.test(k)).length;
+  const items = Object.entries(state.progress).filter(([k, v]) => v === true && /^w\d+\.(day|sun|pass|\w{3}\.st)/.test(k)).length;
   return items * XP.item + state.projects.filter((p) => p.status === "Done").length * XP.project
     + (state.progress._quizCorrect || 0) * XP.quizCorrect + state.recordings.length * XP.recording + state.notes.length * XP.note;
 }
@@ -217,6 +224,7 @@ const routes = [
   [/^#\/today$/, viewToday, "today"],
   [/^#\/plan$/, viewPlan, "plan"],
   [/^#\/week\/(\d+)$/, viewWeek, "plan"],
+  [/^#\/topic\/(\d+)\.(\w{3})$/, viewTopic, "plan"],
   [/^#\/notes$/, viewNotes, "notes"],
   [/^#\/note\/(.+)$/, viewNote, "notes"],
   [/^#\/projects$/, viewProjects, "projects"],
@@ -279,6 +287,7 @@ function viewToday() {
       task = `<div class="card"><div class="eyebrow">${icon("timer")} ${DAY_NAMES[row.day]} · 40 min</div>
         <div class="task-top"><div class="t">${mdi(row.topic)}</div>${tick(state.progress[key], `data-action="toggle" data-key="${key}"`)}</div>
         <div class="tasks">${mdi(row.tasks)}</div>
+        ${TOPICS[`${n}.${row.day}`] ? `<a class="topic-link" href="#/topic/${n}.${row.day}">${icon("book")}<span><b>Open topic guide</b><br><small>${subProgress(n, row.day)} · focus points · videos & docs</small></span>${icon("chev")}</a>` : ""}
         <a class="btn dark wide" href="#/focus">${icon("timer")} Start 40-min focus</a></div>`;
     } else if (pos.day === "Sat" && w.project) {
       const p = projectFor(n);
@@ -349,8 +358,10 @@ function viewWeek(numStr) {
   const days = w.days.map((d) => {
     const key = `w${n}.day.${d.day}`;
     const on = !!state.progress[key];
+    const has = !!TOPICS[`${n}.${d.day}`];
     return `<div class="day ${on ? "done" : ""}"><div class="dl"><b>${d.day}</b>${tick(on, `data-action="toggle" data-key="${key}"`, "sm")}</div>
-      <div class="db"><div class="topic">${mdi(d.topic)}</div><div class="tasks">${mdi(d.tasks)}</div></div></div>`;
+      ${has ? `<a class="db" href="#/topic/${n}.${d.day}">` : `<div class="db">`}<div class="topic">${mdi(d.topic)}</div><div class="tasks">${mdi(d.tasks)}</div>
+      ${has ? `<div class="open-topic">${icon("book")} ${subProgress(n, d.day)} · open guide ${icon("chev")}</div></a>` : "</div>"}</div>`;
   }).join("");
   let project = "";
   if (w.project) {
@@ -385,6 +396,56 @@ function viewWeek(numStr) {
     ${project}${extra}${sunday}${questions}${rubric}
     <div class="card"><div class="eyebrow">Skills by the end of the week</div><p>${mdi(w.skills)}</p>
       <div class="eyebrow">Pass if</div>${checkRow(`w${n}.pass`, w.pass)}</div>`;
+}
+
+// ----- topic guide -----
+function subProgress(n, day) {
+  const t = TOPICS[`${n}.${day}`];
+  if (!t) return "";
+  const done = t.sub.filter((_, i) => state.progress[`w${n}.${day}.st.${i}`]).length;
+  return `${done}/${t.sub.length} subtopics`;
+}
+function topicNeighbours(n, day) {
+  const order = [];
+  for (const w of WEEKS) for (const d of TOPIC_DAYS) if (TOPICS[`${w.week}.${d}`]) order.push(`${w.week}.${d}`);
+  const i = order.indexOf(`${n}.${day}`);
+  return [order[i - 1], order[i + 1]];
+}
+function hostOf(url) {
+  try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return ""; }
+}
+function viewTopic(numStr, day) {
+  const n = Number(numStr);
+  const w = WEEKS[n - 1];
+  const t = TOPICS[`${n}.${day}`];
+  const row = w?.days.find((d) => d.day === day);
+  if (!w || !t || !row) return viewWeek(numStr);
+  const key = `w${n}.day.${day}`;
+  const done = t.sub.filter((_, i) => state.progress[`w${n}.${day}.st.${i}`]).length;
+  const [prev, next] = topicNeighbours(n, day);
+  const resRow = (r) => {
+    const [ic, verb, cls] = RES_KINDS[r.k] || RES_KINDS.doc;
+    const search = r.u.includes("youtube.com/results");
+    return `<button class="res-row" data-action="openLink" data-url="${esc(r.u)}"><span class="bubble ${cls}">${icon(ic)}</span>
+      <span class="rb"><b>${esc(r.t)}</b><small>${verb} · ${search ? "YouTube search" : esc(hostOf(r.u))}</small></span>${icon("chev")}</button>`;
+  };
+  return `${head({ title: `Week ${n} · ${day}`, back: `#/week/${n}`, right: `${prev ? `<a class="circle" href="#/topic/${prev}" aria-label="Previous topic" style="transform:scaleX(-1)">${icon("chev")}</a>` : ""}${next ? `<a class="circle" href="#/topic/${next}" aria-label="Next topic">${icon("chev")}</a>` : ""}` })}
+    <div class="card">
+      <div class="eyebrow">${icon("timer")} ${DAY_NAMES[day]} · 40 min</div>
+      <div class="task-top"><div class="t">${mdi(row.topic)}</div>${tick(state.progress[key], `data-action="toggle" data-key="${key}"`)}</div>
+      <div class="tasks">${mdi(row.tasks)}</div>
+      <div class="row stretch"><button class="btn" data-action="topicNote" data-week="${n}" data-day="${day}">${icon("note")} Topic note</button><a class="btn dark" href="#/focus">${icon("timer")} Focus</a></div>
+    </div>
+    <div class="card"><div class="row between"><div class="eyebrow" style="margin:0">${icon("list")} What to cover</div><span class="tag ${done === t.sub.length ? "mint" : "lav"}">${done}/${t.sub.length}</span></div>
+      ${bar((done / t.sub.length) * 100)}
+      ${t.sub.map((s, i) => checkRow(`w${n}.${day}.st.${i}`, s)).join("")}</div>
+    <div class="card focus-card"><div class="eyebrow">${icon("star")} Focus on (what interviewers probe)</div>
+      <ul class="pts">${t.focus.map((f) => `<li>${mdi(f)}</li>`).join("")}</ul></div>
+    <div class="card warn-card"><div class="eyebrow">${icon("x")} Common mistakes</div>
+      <ul class="pts">${t.mistakes.map((f) => `<li>${mdi(f)}</li>`).join("")}</ul></div>
+    <div class="card"><div class="eyebrow">${icon("play")} Videos, docs & practice</div>
+      ${t.res.map(resRow).join("")}
+      <p class="small muted" style="margin:10px 0 0">Video links open a YouTube search for that channel and topic, so they always work. Pick the top result from the named creator.</p></div>`;
 }
 
 function statusSeg(p) {
@@ -798,8 +859,8 @@ async function applyReminder(rem) {
 }
 
 // ---------- actions ----------
-async function newNote(week, body = "", title = "") {
-  const n = { id: uid(), title, body, week: week ? Number(week) : null, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+async function newNote(week, body = "", title = "", topicKey = null) {
+  const n = { id: uid(), title, body, week: week ? Number(week) : null, topicKey, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
   await db.put("notes", n);
   state.notes.push(n);
   markActive();
@@ -899,6 +960,24 @@ const actions = {
   closeSheet,
   newNote(el) { newNote(el.dataset.week || null); },
   journal(el) { const w = Number(el.dataset.week); newNote(w, journalTemplate(w), `Week ${w} journal`); },
+  topicNote(el) {
+    const w = Number(el.dataset.week);
+    const day = el.dataset.day;
+    const row = WEEKS[w - 1].days.find((d) => d.day === day);
+    const t = TOPICS[`${w}.${day}`];
+    const short = plain(row.topic).split(/[;.]/)[0].slice(0, 70);
+    const existing = state.notes.find((x) => x.topicKey === `${w}.${day}`);
+    if (existing) { location.hash = `#/note/${existing.id}`; return; }
+    const body = `In my own words:\n\n\nKey points:\n${t.sub.map((s) => `- ${plain(s)}: `).join("\n")}\n\nStill unclear:\n`;
+    newNote(w, body, `W${w} ${day}: ${short}`, `${w}.${day}`);
+  },
+  async openLink(el) {
+    const url = el.dataset.url;
+    try {
+      if (native()) await Browser.open({ url, toolbarColor: "#F7F0E2" });
+      else window.open(url, "_blank", "noopener");
+    } catch (e) { toast("Couldn't open link: " + (e.message || e)); }
+  },
   async template(el) {
     const n = state.notes.find((x) => x.id === el.dataset.id);
     n.body = (n.body ? n.body + "\n\n" : "") + journalTemplate(n.week);

@@ -1,6 +1,6 @@
 {
   "name": "ai-ml-roadmap-tracker",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "private": true,
   "description": "12-week AI/ML interview roadmap tracker: progress, notes, projects and audio, with Google Drive backup.",
   "scripts": {
@@ -9,6 +9,7 @@
   },
   "dependencies": {
     "@capacitor/android": "7.6.11",
+    "@capacitor/browser": "7.0.5",
     "@capacitor/core": "7.6.11",
     "@capacitor/filesystem": "7.1.9",
     "@capacitor/haptics": "7.0.5",

@@ -1,0 +1,713 @@
+{
+ "1.Mon": {
+  "sub": [
+   "Class vs instance attributes and how lookup works",
+   "`self`, `__init__` and object lifecycle",
+   "`@property` getters/setters with validation",
+   "Dunder methods: `__repr__`, `__str__`, `__eq__`, `__len__`, `__iter__`",
+   "`@dataclass` (fields, defaults, `frozen`, `field(default_factory=…)`)",
+   "Inheritance, `super()` and method resolution order",
+   "Composition: objects holding other objects"
+  ],
+  "focus": [
+   "Explain is-a vs has-a with one example from your own FastAPI code",
+   "Know what `@dataclass` generates and when you'd still write a normal class",
+   "Be able to say why a mutable class attribute is shared by every instance"
+  ],
+  "mistakes": [
+   "Putting a list as a class attribute and mutating it per instance",
+   "Deep inheritance trees where composition would be simpler",
+   "`__repr__` that doesn't help debugging"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Python tutorial: Classes",
+    "u": "https://docs.python.org/3/tutorial/classes.html"
+   },
+   {
+    "k": "doc",
+    "t": "dataclasses module docs",
+    "u": "https://docs.python.org/3/library/dataclasses.html"
+   },
+   {
+    "k": "video",
+    "t": "Corey Schafer: Python OOP series",
+    "u": "https://www.youtube.com/results?search_query=corey+schafer+python+oop+tutorial"
+   },
+   {
+    "k": "video",
+    "t": "ArjanCodes: composition vs inheritance",
+    "u": "https://www.youtube.com/results?search_query=arjancodes+composition+vs+inheritance"
+   }
+  ]
+ },
+ "1.Tue": {
+  "sub": [
+   "Big-O for time and space; best, average, worst case",
+   "Python list, dict and set operation costs",
+   "Hash map pattern: seen-before, counting, grouping",
+   "Two Sum, Contains Duplicate, Valid Anagram, Group Anagrams",
+   "Writing complexity above every solution"
+  ],
+  "focus": [
+   "Say brute force + complexity first, then optimise",
+   "Know why dict lookup is O(1) on average and when it degrades",
+   "Use `collections.Counter` and `defaultdict` fluently"
+  ],
+  "mistakes": [
+   "Coding before stating the approach",
+   "Using a list for membership checks inside a loop (hidden O(n²))",
+   "Forgetting space complexity"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Python wiki: TimeComplexity",
+    "u": "https://wiki.python.org/moin/TimeComplexity"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Group Anagrams",
+    "u": "https://leetcode.com/problems/group-anagrams/"
+   },
+   {
+    "k": "practice",
+    "t": "NeetCode roadmap: Arrays & Hashing",
+    "u": "https://neetcode.io/roadmap"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: Big-O and arrays & hashing",
+    "u": "https://www.youtube.com/results?search_query=neetcode+arrays+and+hashing"
+   }
+  ]
+ },
+ "1.Wed": {
+  "sub": [
+   "Vectors, dot product and its geometric meaning",
+   "Matrix multiply and shape rules (m×n · n×p)",
+   "Derivatives, partial derivatives, gradient vector",
+   "Chain rule",
+   "MSE loss for linear regression",
+   "Gradient descent update rule and learning rate",
+   "Batch vs stochastic vs mini-batch"
+  ],
+  "focus": [
+   "Derive dMSE/dw and dMSE/db for y = wx + b on paper",
+   "Draw what too-small and too-large learning rates do to the loss curve",
+   "Explain why we follow the negative gradient"
+  ],
+  "mistakes": [
+   "Mixing up shapes (row vs column vectors)",
+   "Forgetting the 1/n (or 2/n) factor in the gradient",
+   "Treating learning rate as \"bigger is faster\""
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "3Blue1Brown: Essence of Linear Algebra",
+    "u": "https://www.youtube.com/results?search_query=3blue1brown+essence+of+linear+algebra"
+   },
+   {
+    "k": "video",
+    "t": "StatQuest: Gradient Descent, Step-by-Step",
+    "u": "https://www.youtube.com/results?search_query=statquest+gradient+descent+step+by+step"
+   },
+   {
+    "k": "doc",
+    "t": "Google ML Crash Course: linear regression & gradient descent",
+    "u": "https://developers.google.com/machine-learning/crash-course"
+   },
+   {
+    "k": "doc",
+    "t": "Dive into Deep Learning (free online book)",
+    "u": "https://d2l.ai/"
+   }
+  ]
+ },
+ "1.Thu": {
+  "sub": [
+   "Generate synthetic data with known weights + noise",
+   "Vectorised predictions with NumPy",
+   "Compute MSE and its gradients without loops",
+   "Training loop with loss history",
+   "Compare 3 learning rates on one plot",
+   "Check against `sklearn.linear_model.LinearRegression`"
+  ],
+  "focus": [
+   "No Python loops over samples, only over epochs",
+   "Recover the true weights within tolerance",
+   "Plot loss per epoch and explain its shape"
+  ],
+  "mistakes": [
+   "Not normalising features, so one LR can't fit all",
+   "Broadcasting bugs from (n,) vs (n,1) shapes"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "NumPy: broadcasting",
+    "u": "https://numpy.org/doc/stable/user/basics.broadcasting.html"
+   },
+   {
+    "k": "doc",
+    "t": "scikit-learn: linear models",
+    "u": "https://scikit-learn.org/stable/modules/linear_model.html"
+   },
+   {
+    "k": "video",
+    "t": "Linear regression from scratch in Python (NumPy)",
+    "u": "https://www.youtube.com/results?search_query=linear+regression+from+scratch+numpy+gradient+descent"
+   }
+  ]
+ },
+ "1.Fri": {
+  "sub": [
+   "Answer the 7 Week 1 interview questions out loud",
+   "90-second \"introduce yourself\" (role, 2 projects, what next)",
+   "Re-explain gradient descent without notes",
+   "Grade each answer with the AI mock-grader prompt"
+  ],
+  "focus": [
+   "One-line answer first, then 2–3 points, then an example",
+   "Record, listen back, count filler words",
+   "Keep each answer near 2 minutes"
+  ],
+  "mistakes": [
+   "Reading a script instead of speaking naturally",
+   "Skipping the replay step"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Chip Huyen: ML Interviews Book",
+    "u": "https://huyenchip.com/ml-interviews-book/"
+   },
+   {
+    "k": "video",
+    "t": "How to introduce yourself in a tech interview",
+    "u": "https://www.youtube.com/results?search_query=tell+me+about+yourself+software+engineer+interview"
+   }
+  ]
+ },
+ "2.Mon": {
+  "sub": [
+   "Single Responsibility",
+   "Open/Closed",
+   "Liskov Substitution",
+   "Interface Segregation",
+   "Dependency Inversion",
+   "`abc.ABC` and `@abstractmethod`",
+   "`typing.Protocol` (structural typing) vs ABC (nominal)",
+   "Type hints and dependency injection"
+  ],
+  "focus": [
+   "A bad vs fixed example for each SOLID letter",
+   "When you'd pick Protocol over ABC",
+   "Spot one SOLID violation in your own past code"
+  ],
+  "mistakes": [
+   "Reciting definitions without examples",
+   "Over-abstracting tiny scripts"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "abc module docs",
+    "u": "https://docs.python.org/3/library/abc.html"
+   },
+   {
+    "k": "doc",
+    "t": "typing.Protocol docs",
+    "u": "https://docs.python.org/3/library/typing.html#typing.Protocol"
+   },
+   {
+    "k": "video",
+    "t": "ArjanCodes: SOLID principles in Python",
+    "u": "https://www.youtube.com/results?search_query=arjancodes+solid+principles+python"
+   },
+   {
+    "k": "video",
+    "t": "Protocol vs ABC in Python",
+    "u": "https://www.youtube.com/results?search_query=python+protocol+vs+abc"
+   }
+  ]
+ },
+ "2.Tue": {
+  "sub": [
+   "Two pointers on sorted arrays",
+   "Fast/slow and opposite-end pointers",
+   "Fixed vs variable sliding window",
+   "Window with a hash map of counts",
+   "Valid Palindrome, Two Sum II, 3Sum, Best Time to Buy and Sell Stock, Longest Substring Without Repeating Characters"
+  ],
+  "focus": [
+   "Recognise the pattern from the problem wording",
+   "State the invariant the window keeps",
+   "Handle duplicates in 3Sum cleanly"
+  ],
+  "mistakes": [
+   "Off-by-one when shrinking the window",
+   "Sorting when the problem needs original indices"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: 3Sum",
+    "u": "https://leetcode.com/problems/3sum/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Longest Substring Without Repeating Characters",
+    "u": "https://leetcode.com/problems/longest-substring-without-repeating-characters/"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: sliding window explained",
+    "u": "https://www.youtube.com/results?search_query=neetcode+sliding+window"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: two pointers explained",
+    "u": "https://www.youtube.com/results?search_query=neetcode+two+pointers"
+   }
+  ]
+ },
+ "2.Wed": {
+  "sub": [
+   "Sigmoid and log-odds",
+   "Binary cross-entropy and why not MSE",
+   "Gradient of BCE: (ŷ − y)·x",
+   "Decision boundary",
+   "L1 vs L2 regularisation",
+   "Confusion matrix, precision, recall, F1",
+   "ROC-AUC vs PR-AUC; threshold tuning"
+  ],
+  "focus": [
+   "Choose precision vs recall for a real use case (e.g. defect detection)",
+   "Explain why logistic regression is still a linear model",
+   "Explain what AUC measures in one sentence"
+  ],
+  "mistakes": [
+   "Reporting accuracy on imbalanced data",
+   "Leaving the threshold at 0.5 without thinking"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "StatQuest: Logistic Regression",
+    "u": "https://www.youtube.com/results?search_query=statquest+logistic+regression"
+   },
+   {
+    "k": "video",
+    "t": "StatQuest: ROC and AUC",
+    "u": "https://www.youtube.com/results?search_query=statquest+roc+and+auc"
+   },
+   {
+    "k": "doc",
+    "t": "scikit-learn: model evaluation",
+    "u": "https://scikit-learn.org/stable/modules/model_evaluation.html"
+   },
+   {
+    "k": "doc",
+    "t": "Google ML Crash Course: classification",
+    "u": "https://developers.google.com/machine-learning/crash-course"
+   }
+  ]
+ },
+ "2.Thu": {
+  "sub": [
+   "Sigmoid, BCE loss and gradient in NumPy",
+   "Train on a 2-feature dataset",
+   "Plot the decision boundary",
+   "Add L2 regularisation and compare"
+  ],
+  "focus": [
+   "Numerically stable sigmoid / log (clip probabilities)",
+   "Match sklearn's `LogisticRegression` roughly",
+   "See how regularisation changes the boundary"
+  ],
+  "mistakes": [
+   "log(0) producing NaN",
+   "Regularising the bias term"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "scikit-learn: logistic regression",
+    "u": "https://scikit-learn.org/stable/modules/linear_model.html#logistic-regression"
+   },
+   {
+    "k": "video",
+    "t": "Logistic regression from scratch in Python",
+    "u": "https://www.youtube.com/results?search_query=logistic+regression+from+scratch+python+numpy"
+   }
+  ]
+ },
+ "2.Fri": {
+  "sub": [
+   "Answer the 7 Week 2 questions out loud",
+   "60-second precision vs recall for a non-technical client",
+   "Explain SOLID with your own examples"
+  ],
+  "focus": [
+   "No jargon in the client explanation",
+   "Use a concrete example (spam, medical, defects)"
+  ],
+  "mistakes": [
+   "Defining metrics with formulas only, no intuition"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "Explaining precision and recall simply",
+    "u": "https://www.youtube.com/results?search_query=precision+vs+recall+explained+simply"
+   },
+   {
+    "k": "doc",
+    "t": "Chip Huyen: ML Interviews Book",
+    "u": "https://huyenchip.com/ml-interviews-book/"
+   }
+  ]
+ },
+ "3.Mon": {
+  "sub": [
+   "Strategy",
+   "Factory (and registries)",
+   "Singleton, and why a module usually suffices",
+   "Adapter",
+   "Observer",
+   "Decorators (with and without arguments, `functools.wraps`)",
+   "Context managers (`with`, `__enter__/__exit__`, `contextlib`)",
+   "Generators and `yield`, lazy evaluation"
+  ],
+  "focus": [
+   "Point to each pattern inside FastAPI, PyTorch or sklearn",
+   "Write a decorator that takes arguments",
+   "Explain when a generator saves memory"
+  ],
+  "mistakes": [
+   "Forcing patterns where a function is enough",
+   "Forgetting `functools.wraps` in decorators"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Refactoring.Guru: design patterns (Python)",
+    "u": "https://refactoring.guru/design-patterns/python"
+   },
+   {
+    "k": "doc",
+    "t": "contextlib docs",
+    "u": "https://docs.python.org/3/library/contextlib.html"
+   },
+   {
+    "k": "video",
+    "t": "Corey Schafer: decorators",
+    "u": "https://www.youtube.com/results?search_query=corey+schafer+python+decorators"
+   },
+   {
+    "k": "video",
+    "t": "Corey Schafer: generators",
+    "u": "https://www.youtube.com/results?search_query=corey+schafer+python+generators"
+   }
+  ]
+ },
+ "3.Tue": {
+  "sub": [
+   "Stack for matching and monotonic problems",
+   "Binary search template (lo, hi, mid)",
+   "Binary search on rotated arrays",
+   "Valid Parentheses, Min Stack, Daily Temperatures, Binary Search, Search in Rotated Sorted Array",
+   "`@timer` and `@retry(times=3)` decorators"
+  ],
+  "focus": [
+   "A binary search template you can write without bugs",
+   "Recognise monotonic-stack problems"
+  ],
+  "mistakes": [
+   "Infinite loops from lo/hi updates",
+   "Overflow-style mid bugs in other languages (know the safe form)"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: Search in Rotated Sorted Array",
+    "u": "https://leetcode.com/problems/search-in-rotated-sorted-array/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Daily Temperatures",
+    "u": "https://leetcode.com/problems/daily-temperatures/"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: binary search",
+    "u": "https://www.youtube.com/results?search_query=neetcode+binary+search"
+   }
+  ]
+ },
+ "3.Wed": {
+  "sub": [
+   "Decision tree splits: Gini and entropy",
+   "Why trees overfit; depth and min-samples limits",
+   "Bagging → random forest, feature subsampling",
+   "Boosting → gradient boosting, XGBoost",
+   "k-fold and stratified CV",
+   "Data leakage: target, preprocessing-before-split, time"
+  ],
+  "focus": [
+   "Bagging reduces variance, boosting reduces bias",
+   "Name 3 XGBoost hyperparameters and what they control",
+   "Find leakage risks in your own air-pollution project"
+  ],
+  "mistakes": [
+   "Scaling or imputing before the train/test split",
+   "Random CV splits on time-series data"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "StatQuest: Decision Trees",
+    "u": "https://www.youtube.com/results?search_query=statquest+decision+trees"
+   },
+   {
+    "k": "video",
+    "t": "StatQuest: XGBoost",
+    "u": "https://www.youtube.com/results?search_query=statquest+xgboost"
+   },
+   {
+    "k": "doc",
+    "t": "scikit-learn: ensemble methods",
+    "u": "https://scikit-learn.org/stable/modules/ensemble.html"
+   },
+   {
+    "k": "doc",
+    "t": "scikit-learn: cross-validation",
+    "u": "https://scikit-learn.org/stable/modules/cross_validation.html"
+   }
+  ]
+ },
+ "3.Thu": {
+  "sub": [
+   "`Pipeline` and `ColumnTransformer`",
+   "Preprocessing inside CV",
+   "5-fold CV comparison of 3 models",
+   "XGBoost with sklearn API"
+  ],
+  "focus": [
+   "Every transform inside the pipeline",
+   "Report mean ± std, not one number"
+  ],
+  "mistakes": [
+   "Calling `fit_transform` on the full dataset first"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "scikit-learn: pipelines and composite estimators",
+    "u": "https://scikit-learn.org/stable/modules/compose.html"
+   },
+   {
+    "k": "doc",
+    "t": "XGBoost Python docs",
+    "u": "https://xgboost.readthedocs.io/en/stable/python/index.html"
+   },
+   {
+    "k": "video",
+    "t": "sklearn Pipeline and ColumnTransformer tutorial",
+    "u": "https://www.youtube.com/results?search_query=sklearn+pipeline+columntransformer+tutorial"
+   }
+  ]
+ },
+ "3.Fri": {
+  "sub": [
+   "Answer the 7 Week 3 questions out loud",
+   "One STAR story about a technical decision at work"
+  ],
+  "focus": [
+   "Situation and Task in 20 seconds, most time on Action, end with a measurable Result"
+  ],
+  "mistakes": [
+   "Saying \"we\" throughout so your own role is unclear"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "STAR method for behavioural interviews",
+    "u": "https://www.youtube.com/results?search_query=star+method+behavioral+interview+software+engineer"
+   }
+  ]
+ },
+ "4.Mon": {
+  "sub": [
+   "The GIL and what it does/doesn't block",
+   "threading vs multiprocessing vs asyncio",
+   "Event loop, `await`, `asyncio.gather`",
+   "Mutable vs immutable; shallow vs deep copy",
+   "Mutable default arguments; `is` vs `==`",
+   "pytest: fixtures, `parametrize`, mocking"
+  ],
+  "focus": [
+   "Choose a concurrency model for I/O-bound vs CPU-bound work with reasons",
+   "Explain why threads still help for API calls",
+   "Write a parametrised test"
+  ],
+  "mistakes": [
+   "Saying \"Python can't do parallelism\"",
+   "Blocking calls inside async code"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "asyncio docs",
+    "u": "https://docs.python.org/3/library/asyncio.html"
+   },
+   {
+    "k": "doc",
+    "t": "pytest: how to use fixtures",
+    "u": "https://docs.pytest.org/en/stable/how-to/fixtures.html"
+   },
+   {
+    "k": "video",
+    "t": "Python GIL explained",
+    "u": "https://www.youtube.com/results?search_query=python+gil+explained+threading+multiprocessing"
+   },
+   {
+    "k": "video",
+    "t": "Corey Schafer: pytest / unit testing",
+    "u": "https://www.youtube.com/results?search_query=corey+schafer+python+unit+testing"
+   }
+  ]
+ },
+ "4.Tue": {
+  "sub": [
+   "Singly linked list node class",
+   "Reverse a list iteratively and recursively",
+   "Fast/slow pointers for cycles",
+   "Dummy head technique",
+   "Recursion: base case, call stack, depth limits"
+  ],
+  "focus": [
+   "Draw pointers on paper before coding",
+   "Know recursion's O(n) stack space"
+  ],
+  "mistakes": [
+   "Losing the next pointer while reversing",
+   "Missing the empty / single-node cases"
+  ],
+  "res": [
+   {
+    "k": "practice",
+    "t": "LeetCode: Reverse Linked List",
+    "u": "https://leetcode.com/problems/reverse-linked-list/"
+   },
+   {
+    "k": "practice",
+    "t": "LeetCode: Remove Nth Node From End of List",
+    "u": "https://leetcode.com/problems/remove-nth-node-from-end-of-list/"
+   },
+   {
+    "k": "video",
+    "t": "NeetCode: linked list problems",
+    "u": "https://www.youtube.com/results?search_query=neetcode+reverse+linked+list"
+   }
+  ]
+ },
+ "4.Wed": {
+  "sub": [
+   "K-means algorithm and choosing k (elbow, silhouette)",
+   "PCA: variance, eigenvectors intuition, explained variance",
+   "Class imbalance: class weights, resampling, SMOTE",
+   "Bias–variance trade-off",
+   "Overfitting fixes playbook"
+  ],
+  "focus": [
+   "Explain PCA in 5 sentences without equations",
+   "Pick the right metric for 1% positives",
+   "List 6 overfitting fixes in priority order"
+  ],
+  "mistakes": [
+   "Running k-means on unscaled features",
+   "Applying SMOTE before the train/test split"
+  ],
+  "res": [
+   {
+    "k": "video",
+    "t": "StatQuest: PCA step-by-step",
+    "u": "https://www.youtube.com/results?search_query=statquest+pca+step+by+step"
+   },
+   {
+    "k": "video",
+    "t": "StatQuest: K-means clustering",
+    "u": "https://www.youtube.com/results?search_query=statquest+k-means+clustering"
+   },
+   {
+    "k": "doc",
+    "t": "scikit-learn: decomposition (PCA)",
+    "u": "https://scikit-learn.org/stable/modules/decomposition.html"
+   },
+   {
+    "k": "doc",
+    "t": "imbalanced-learn user guide",
+    "u": "https://imbalanced-learn.org/stable/user_guide.html"
+   }
+  ]
+ },
+ "4.Thu": {
+  "sub": [
+   "FastAPI app with `/predict` and `/health`",
+   "Pydantic request/response models",
+   "Load the model once at startup (lifespan)",
+   "Clear 422 validation errors"
+  ],
+  "focus": [
+   "Model loaded once, not per request",
+   "Typed inputs and outputs"
+  ],
+  "mistakes": [
+   "Loading the model inside the endpoint",
+   "Returning numpy types FastAPI can't serialise"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "FastAPI: lifespan events",
+    "u": "https://fastapi.tiangolo.com/advanced/events/"
+   },
+   {
+    "k": "doc",
+    "t": "FastAPI: testing",
+    "u": "https://fastapi.tiangolo.com/tutorial/testing/"
+   }
+  ]
+ },
+ "4.Fri": {
+  "sub": [
+   "10 min Python/OOP questions",
+   "15 min one DSA medium",
+   "15 min ML theory",
+   "5 min \"walk me through a project\""
+  ],
+  "focus": [
+   "Talk while you code",
+   "Grade yourself with the rubric afterwards and list 3 weak topics"
+  ],
+  "mistakes": [
+   "Pausing silently for long stretches"
+  ],
+  "res": [
+   {
+    "k": "doc",
+    "t": "Chip Huyen: ML Interviews Book",
+    "u": "https://huyenchip.com/ml-interviews-book/"
+   },
+   {
+    "k": "practice",
+    "t": "NeetCode 150 list",
+    "u": "https://neetcode.io/practice"
+   }
+  ]
+ }
+}

@@ -5,7 +5,8 @@
   "description": "12-week AI/ML interview roadmap tracker: progress, notes, projects and audio, with Google Drive backup.",
   "scripts": {
     "build": "node scripts/copy-fonts.mjs && esbuild src/main.js --bundle --minify --format=iife --target=es2020 --outfile=www/app.js",
-    "sync": "npm run build && npx cap sync android"
+    "sync": "npm run build && npx cap sync android",
+    "test": "node scripts/test/run.mjs"
   },
   "dependencies": {
     "@capacitor/android": "7.6.11",

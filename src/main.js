@@ -19,6 +19,7 @@ import { dueCards, grade, masteredCount } from "./srs.js";
 import { safeMd, safeMdInline } from "./md.js";
 import { scene, mascot, phaseScene } from "./illustrations.js";
 import { processImage, rotateImage, makeThumb, sketchPad } from "./pages.js";
+import { driveAvailable, syncNow, syncInteractive, connectDrive, disconnectDrive, syncState, syncStatus, onSyncStatus } from "./drive.js";
 import { burst } from "./confetti.js";
 
 // ---------- config ----------
@@ -844,13 +845,14 @@ function viewSettings() {
       <div class="circle dark" style="width:64px;height:64px;font-size:26px">${esc(initial())}</div>
       <div style="flex:1"><input class="title-input" style="font-size:22px" placeholder="Your name" value="${esc(state.settings.name || "")}" data-input="setting" data-field="name">
       <div class="small muted">${xpTotal()} XP · ${streak()}-day streak · ${overallPct()}% of roadmap</div></div></div>
-    <div class="card"><h3>Google Drive backup</h3>
-      <p class="small muted">One file with progress, learning plans, notes, projects and every recording. In the share sheet choose <b>Drive</b>, pick a folder, save. API keys are never included.</p>
+    ${driveCard()}
+    <div class="card"><h3>Backup file</h3>
+      <p class="small muted">One file with progress, learning plans, notes, projects, handwritten pages and every recording. In the share sheet choose <b>Drive</b> or any app to keep it. API keys are never included.</p>
       <p class="small">${last ? `Last backup ${fmtDateTime(last)}` : "No backup yet."}</p>
-      <div class="stack"><button class="btn dark wide" data-action="backup">${icon("cloud")} Back up to Google Drive</button>
+      <div class="stack"><button class="btn dark wide" data-action="backup">${icon("cloud")} Save a backup file</button>
       <button class="btn wide" data-action="restore">Restore from a backup file</button></div>
       <input type="file" id="restoreInput" accept="application/json,.json" hidden>
-      <p class="small muted" style="margin:10px 0 0">Restoring replaces everything on this phone.</p></div>
+      <p class="small muted" style="margin:10px 0 0">${syncInfo.connected ? "Restoring replaces this phone's data with the file, then Drive sync adds back anything newer from your Drive folder." : "Restoring replaces everything on this phone."}</p></div>
     <a class="card link-card" href="#/settings/ai"><span class="bubble b3">${icon("sparkle")}</span><span class="lt"><b>AI assistant</b><small>${currentAi().ready ? `${esc(currentAi().name)} is connected` : "Add a Gemini, OpenAI, Claude or OpenRouter key"}</small></span>${icon("chev")}</a>
     <div class="card"><h3>Appearance</h3><div class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${(state.settings.theme || "system") === v ? "on" : ""}" data-action="theme" data-val="${v}">${l}</button>`).join("")}</div></div>
     <div class="card"><h3>Daily goal</h3><p class="small muted">Minutes of study a day, from focus sessions and finished lessons.</p>
@@ -860,7 +862,7 @@ function viewSettings() {
     <div class="card"><h3>Schedule</h3><label class="field"><span>Week 1 starts (Monday)</span><input type="date" id="startInput" value="${esc(state.settings.startDate || "")}"></label>
       <button class="btn wide" data-action="saveStart">Save schedule</button></div>
     <a class="card" href="#/guide" style="display:flex;gap:12px;align-items:center;font-weight:600">${icon("book")} <span style="flex:1">Guide, rubric and free resources</span>${icon("chev")}</a>
-    <p class="small muted center">Roadmap Tracker 2.0 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.recordings.length, "recording")}</p>`;
+    <p class="small muted center">Roadmap Tracker 2.1 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.pages.length, "handwritten page")} · ${plural(state.recordings.length, "recording")}</p>`;
 }
 function viewGuide() {
   return `${head({ title: "Guide", back: "#/library" })}${Object.values(roadmap.guide).map((s) => `<div class="card prose">${mdb(s)}</div>`).join("")}`;
@@ -1761,7 +1763,7 @@ async function addPages(files, ctx, source) {
     try {
       const img = await processImage(file);
       const now = new Date().toISOString();
-      const p = { id: uid(), title: "", linkType: ctx.type || "none", linkId: ctx.type === "none" ? "" : ctx.id || "", source, createdAt: now, updatedAt: now, ...img };
+      const p = { id: uid(), title: "", linkType: ctx.type || "none", linkId: ctx.type === "none" ? "" : ctx.id || "", source, blobRev: uid(), createdAt: now, updatedAt: now, ...img };
       await db.put("pages", p);
       state.pages.push(p);
       added++;
@@ -1941,7 +1943,7 @@ const pageActions = {
     if (!p || el.dataset.busy) return;
     el.dataset.busy = "1";
     try {
-      Object.assign(p, await rotateImage(p.blob), { updatedAt: new Date().toISOString() });
+      Object.assign(p, await rotateImage(p.blob), { updatedAt: new Date().toISOString(), blobRev: uid() });
       await db.put("pages", p);
       forgetPageUrl(p.id);
       renderViewer();
@@ -2009,6 +2011,109 @@ const pageActions = {
   },
   sketchUndo() { sketch?.pad.undo(); },
   sketchClear() { if (sketch && !sketch.pad.isEmpty() && confirm("Clear the whole page?")) sketch.pad.clear(); },
+};
+
+// ---------- Google Drive sync ----------
+let syncInfo = {};
+let syncTimer = null;
+const editing = () => !!document.activeElement?.matches?.("input, textarea, select, [contenteditable]");
+async function refreshSyncInfo() { syncInfo = await syncState(); }
+function agoText(ms) {
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return fmtDateTime(new Date(ms).toISOString());
+}
+function scheduleSync(delay = 15000) {
+  if (!syncInfo.connected || !driveAvailable()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => runSync("auto"), delay);
+}
+async function runSync(reason) {
+  clearTimeout(syncTimer);
+  syncTimer = null;
+  try {
+    const r = await syncNow(reason);
+    await refreshSyncInfo();
+    if (r && !r.skipped && (r.applied || r.firstSync)) { await load(); applyTheme(); }
+    if (!editing()) render();
+    if (r?.conflicts) toast(r.conflicts === 1 ? "A note changed on two phones, so both versions are kept" : `${r.conflicts} notes changed on two phones, so both versions are kept`);
+    else if (reason === "manual") toast(r?.waiting ? "Synced. Some pages from another phone are still uploading." : "Synced with Google Drive");
+    return r;
+  } catch (e) {
+    await refreshSyncInfo();
+    if (location.hash === "#/settings" && !editing()) render();
+    if (reason === "manual" || reason === "connect") throw e;
+    return null;
+  }
+}
+onSyncStatus((s) => {
+  const el = $("#syncLine");
+  if (el && s.running) { el.textContent = s.phase || "Syncing…"; el.classList.remove("err"); }
+});
+db.onChange(() => scheduleSync());
+
+function driveCard() {
+  if (!driveAvailable()) {
+    return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic">${icon("drive")}</span><div><h3>Google Drive sync</h3>
+      <p class="small muted" style="margin:0">Sync works in the Android app. Here, use a backup file.</p></div></div></div>`;
+  }
+  const s = syncInfo;
+  const st = syncStatus();
+  const setupHelp = s.lastErrorCode === "SETUP_NEEDED"
+    ? `<div class="sync-warn">${icon("x")}<span>${esc(s.lastError || "Google Drive isn't set up for this build of the app yet.")} The steps are in the app's README, under Google Drive sync.</span></div>` : "";
+  if (!s.connected) {
+    return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic">${icon("drive")}</span><div><h3>Google Drive sync</h3>
+      <p class="small muted" style="margin:0">Keeps your progress, notes, handwritten pages, plans and recordings in a <b>Roadmap Tracker</b> folder in your Drive, and in step on every phone you use.</p></div></div>
+      ${setupHelp}
+      <button class="btn dark wide" data-action="driveConnect">${icon("drive")} Connect Google Drive</button>
+      <p class="small muted" style="margin:10px 0 0">The app can see only the files it makes in that folder, nothing else in your Drive.</p></div>`;
+  }
+  const err = !st.running && s.lastError;
+  const line = st.running ? st.phase || "Syncing…" : err ? s.lastError : s.lastSync ? `Synced ${agoText(s.lastSync)}` : "Not synced yet";
+  return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic on">${icon("drive")}</span><div><h3>Google Drive sync</h3>
+      <p class="small muted" style="margin:0">${s.email ? `${esc(s.email)} · ` : ""}folder <b>Roadmap Tracker</b></p></div></div>
+    <p class="sync-line ${err ? "err" : ""}" id="syncLine" role="status">${esc(line)}</p>
+    ${s.waiting ? `<p class="small muted">${plural(s.waiting, "file")} from another phone ${s.waiting === 1 ? "is" : "are"} still on the way.</p>` : ""}
+    ${setupHelp}
+    <div class="row stretch"><button class="btn dark" data-action="driveSync" ${st.running ? "disabled" : ""}>${icon("sync")} Sync now</button><button class="btn" data-action="driveDisconnect">Disconnect</button></div>
+    <p class="small muted" style="margin:10px 0 0">Syncs when you open the app and shortly after each change.</p></div>`;
+}
+const syncActions = {
+  async driveConnect(el) {
+    el.disabled = true;
+    try {
+      const r = await connectDrive();
+      await refreshSyncInfo();
+      await load();
+      applyTheme();
+      render();
+      toast(r?.firstSync ? "Connected. Your data is now in the Roadmap Tracker folder in Drive." : "Connected to Google Drive");
+    } catch (e) {
+      await refreshSyncInfo();
+      render();
+      if (e.code !== "CANCELLED") toast(e.message || "Couldn't connect to Google Drive");
+    }
+  },
+  async driveSync(el) {
+    el.disabled = true;
+    try { await runSync("manual"); } catch (e) {
+      if (e.code === "NEEDS_SIGN_IN") {
+        try { await syncInteractive(); await refreshSyncInfo(); await load(); render(); toast("Synced with Google Drive"); return; } catch (e2) { if (e2.code === "CANCELLED") return render(); e = e2; }
+      }
+      toast(e.message || "Sync didn't finish");
+      render();
+    }
+  },
+  async driveDisconnect() {
+    if (!confirm("Stop syncing with Google Drive? Your data stays on this phone and in your Drive folder.")) return;
+    clearTimeout(syncTimer);
+    await disconnectDrive();
+    await refreshSyncInfo();
+    render();
+    toast("Google Drive disconnected");
+  },
 };
 
 // ---------- sheets ----------
@@ -2392,7 +2497,7 @@ const actions = {
   drillNext() { drill = null; location.hash === "#/drill" ? render() : (location.hash = "#/drill"); },
   back(el) { if (el.dataset.href) location.hash = el.dataset.href; },
 };
-Object.assign(actions, planActions, pageActions);
+Object.assign(actions, planActions, pageActions, syncActions);
 
 document.addEventListener("click", (e) => {
   if (e.target === $("#sheet")) return closeSheet();
@@ -2417,6 +2522,7 @@ document.addEventListener("change", async (e) => {
     try {
       const info = await restoreBackup(await el.files[0].text());
       await load();
+      scheduleSync(2000);
       toast(`Restored ${[plural(info.notes, "note"), plural(info.pages, "handwritten page"), plural(info.recordings, "recording")].join(", ")}`);
       location.hash = "#/today";
       render();
@@ -2492,6 +2598,9 @@ window.addEventListener("hashchange", () => {
 });
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && focus.running) { requestWake(); updateFocus(); }
+  if (!syncInfo.connected || !driveAvailable()) return;
+  if (document.visibilityState === "visible" && Date.now() - (syncInfo.lastSync || 0) > 2 * 60e3) runSync("resume");
+  if (document.visibilityState === "hidden" && syncTimer) runSync("pause"); // send waiting changes before Android pauses the app
 });
 
 const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -2509,4 +2618,7 @@ darkQuery?.addEventListener?.("change", applyTheme);
   applyTheme();
   render();
   loadAiKeys().then(() => { if (/^#\/(settings|new-plan|lesson)/.test(location.hash)) render(); });
+  await refreshSyncInfo();
+  if (location.hash === "#/settings") render();
+  if (syncInfo.connected && driveAvailable()) runSync("open");
 })();

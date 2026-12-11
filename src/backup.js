@@ -7,7 +7,7 @@ import { Share } from "@capacitor/share";
 import * as db from "./db.js";
 
 const BACKUP_APP_ID = "roadmap-tracker";
-const BACKUP_FORMAT_VERSION = 1;
+const BACKUP_FORMAT_VERSION = 2; // 2 adds learning plans; version 1 files still restore.
 const WRITE_CHUNK_CHARS = 512 * 1024;
 
 export function blobToBase64(blob) {
@@ -42,6 +42,7 @@ export async function buildBackup() {
     notes: await db.getAll("notes"),
     projects: await db.getAll("projects"),
     recordings: packed,
+    plans: await db.getAll("plans"),
   };
 }
 
@@ -98,12 +99,14 @@ export async function exportBackup() {
   const data = await buildBackup();
   const text = JSON.stringify(data);
   await shareFile(backupFileName(), text, "Roadmap Tracker backup");
-  return { bytes: text.length, recordings: data.recordings.length, notes: data.notes.length };
+  return { bytes: text.length, recordings: data.recordings.length, notes: data.notes.length, plans: data.plans.length };
 }
 
 export async function restoreBackup(text) {
   const data = JSON.parse(text);
   if (data.app !== BACKUP_APP_ID) throw new Error("This file is not a Roadmap Tracker backup.");
+  if (Number(data.version) > BACKUP_FORMAT_VERSION) throw new Error("This backup was made by a newer version of the app. Update the app first.");
+  // API keys live in the secure key store, not in IndexedDB, so a restore never touches them.
   for (const s of db.storeNames) await db.clear(s);
   await db.put("kv", data.settings || {}, "settings");
   await db.put("kv", data.progress || {}, "progress");
@@ -113,5 +116,6 @@ export async function restoreBackup(text) {
     const { data: b64, ...meta } = r;
     await db.put("recordings", { ...meta, blob: b64 ? base64ToBlob(b64, meta.mime) : null });
   }
-  return { notes: (data.notes || []).length, recordings: (data.recordings || []).length };
+  for (const p of data.plans || []) if (p && p.id) await db.put("plans", p);
+  return { notes: (data.notes || []).length, recordings: (data.recordings || []).length, plans: (data.plans || []).length };
 }

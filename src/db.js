@@ -1,7 +1,8 @@
-// Minimal IndexedDB wrapper. Stores: kv (out-of-line keys), notes, projects, recordings (keyPath "id").
+// Minimal IndexedDB wrapper. Stores: kv (out-of-line keys), notes, projects, recordings, plans (keyPath "id").
+// Version 2 adds the "plans" store. The upgrade only creates missing stores, so existing data is kept.
 const DB_NAME = "roadmap-tracker";
-const DB_VERSION = 1;
-const STORES = ["kv", "notes", "projects", "recordings"];
+const DB_VERSION = 2;
+const STORES = ["kv", "notes", "projects", "recordings", "plans"];
 
 let dbPromise;
 

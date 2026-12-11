@@ -10,7 +10,13 @@ import topicsP2 from "./topics/p2.json";
 import topicsP3 from "./topics/p3.json";
 import * as db from "./db.js";
 import { Recorder, extForMime } from "./recorder.js";
-import { exportBackup, restoreBackup, shareBlob } from "./backup.js";
+import { Share } from "@capacitor/share";
+import { exportBackup, restoreBackup, shareBlob, shareFile } from "./backup.js";
+import { PROVIDERS, complete, listModels, testConnection } from "./ai.js";
+import { getKey, setKey, removeKey, maskKey } from "./secure.js";
+import { LEVELS, buildPlanPrompt, parsePlanText, parseExtras, planStats, exportablePlan, lessonExplainPrompt, lessonQuizPrompt, lessonCardsPrompt } from "./plan-schema.js";
+import { dueCards, grade, masteredCount } from "./srs.js";
+import { safeMd, safeMdInline } from "./md.js";
 import { scene, mascot, phaseScene } from "./illustrations.js";
 import { burst } from "./confetti.js";
 
@@ -39,7 +45,7 @@ const QUIZ_SIZE = 5;
 const QUIZ_SECONDS = 300;
 const DRILL_SECONDS = 120;
 const FOCUS_LENGTHS = [25, 40, 60];
-const XP = { item: 10, project: 25, quizCorrect: 15, recording: 5, note: 3 };
+const XP = { item: 10, project: 25, quizCorrect: 15, recording: 5, note: 3, lesson: 10, review: 2 };
 const REMINDER_ID = 101;
 const FOCUS_NOTIFY_ID = 202;
 const WEEKS = roadmap.weeks;
@@ -48,8 +54,13 @@ const TOPIC_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const RES_KINDS = { doc: ["book", "Read", "b2"], video: ["play", "Watch", "b1"], practice: ["bolt", "Practise", "b3"] };
 
 // ---------- state ----------
-const state = { settings: {}, progress: {}, notes: [], projects: [], recordings: [] };
-const ui = { planFilter: "all", notesQuery: "", notesWeek: "all", projFilter: "all", audioFilter: "all" };
+const state = { settings: {}, progress: {}, notes: [], projects: [], recordings: [], plans: [] };
+const ui = {
+  planFilter: "all", notesQuery: "", notesWeek: "all", projFilter: "all", audioFilter: "all",
+  newPlan: { topic: "", goal: "", level: "beginner", weeks: 4, daysPerWeek: 5, minutesPerDay: 40, detail: "standard", style: "balanced", background: "" },
+  importText: "", importResult: null, importSource: null,
+  lessonStep: {}, lessonQuiz: {}, review: null, helper: null, aiProvider: null, aiModelList: {},
+};
 let lastRoute = "";
 let saveTimer = null;
 const recorder = new Recorder();
@@ -105,8 +116,8 @@ function dateKey(d = new Date()) {
 function ring(pct, size = 112, stroke = 12, color = "url(#ringGrad)") {
   const r = (size - stroke) / 2;
   const c = 2 * Math.PI * r;
-  return `<svg viewBox="0 0 ${size} ${size}"><defs><linearGradient id="ringGrad"><stop offset="0" stop-color="#FFC845"/><stop offset="1" stop-color="#E79B12"/></linearGradient></defs>
-    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="#F3ECDF" stroke-width="${stroke}"/>
+  return `<svg viewBox="0 0 ${size} ${size}"><defs><linearGradient id="ringGrad"><stop offset="0" style="stop-color:var(--ring-a)"/><stop offset="1" style="stop-color:var(--ring-b)"/></linearGradient></defs>
+    <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" style="stroke:var(--ring-track)" stroke-width="${stroke}"/>
     <circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${color}" stroke-width="${stroke}" stroke-linecap="round"
       stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.min(1, Math.max(0, pct)))}" style="transition:stroke-dashoffset .6s"/></svg>`;
 }
@@ -127,6 +138,7 @@ async function load() {
   state.notes = await db.getAll("notes");
   state.projects = await db.getAll("projects");
   state.recordings = await db.getAll("recordings");
+  state.plans = await db.getAll("plans");
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   if (!state.settings.seeded) {
     for (const w of WEEKS) {
@@ -172,7 +184,7 @@ function rubricScore(n) {
 function xpTotal() {
   const items = Object.entries(state.progress).filter(([k, v]) => v === true && /^w\d+\.(day|sun|pass|\w{3}\.st)/.test(k)).length;
   return items * XP.item + state.projects.filter((p) => p.status === "Done").length * XP.project
-    + (state.progress._quizCorrect || 0) * XP.quizCorrect + state.recordings.length * XP.recording + state.notes.length * XP.note;
+    + (state.progress._quizCorrect || 0) * XP.quizCorrect + state.recordings.length * XP.recording + state.notes.length * XP.note + planXp();
 }
 function streak() {
   const a = state.progress._activity || {};
@@ -221,8 +233,15 @@ function backupBanner() {
 
 // ---------- views ----------
 const routes = [
-  [/^#\/today$/, viewToday, "today"],
-  [/^#\/library$/, viewLibrary, "library"],
+  [/^#\/today$/, viewHome, "today"],
+  [/^#\/library$/, viewLearn, "library"],
+  [/^#\/learn$/, viewLearn, "library"],
+  [/^#\/new-plan$/, viewNewPlan, "library"],
+  [/^#\/import$/, viewImport, "library"],
+  [/^#\/track\/([\w-]+)$/, viewTrack, "library"],
+  [/^#\/lesson\/([\w-]+)\/([\w-]+)$/, viewLesson, "library"],
+  [/^#\/review$/, viewReview, "library"],
+  [/^#\/settings\/ai$/, viewAiSettings, "profile"],
   [/^#\/stats$/, viewStats, "stats"],
   [/^#\/plan$/, viewPlan, "library"],
   [/^#\/week\/(\d+)$/, viewWeek, "library"],
@@ -241,7 +260,7 @@ const routes = [
 
 function render() {
   const hash = location.hash || "#/today";
-  if (!state.settings.startDate && hash !== "#/settings") return renderOnboarding();
+  if (!state.settings.startDate && !state.settings.onboarded && hash !== "#/settings") return renderOnboarding();
   for (const [re, fn, tab, immersive] of routes) {
     const m = hash.match(re);
     if (!m) continue;
@@ -266,12 +285,13 @@ function render() {
 function renderOnboarding() {
   document.body.classList.add("focus-mode");
   $("#view").innerHTML = `<div class="onboard view-enter">${scene("welcome")}
-    <h1>Your 12-week<br>AI/ML Roadmap</h1>
-    <p>Daily 40-minute sessions, weekend projects, quizzes and mock drills. Let's set it up.</p>
+    <h1>Learn anything,<br>one day at a time</h1>
+    <p>Start with the 12-week AI/ML interview roadmap, or turn any topic into a guided plan with lessons, quizzes and flashcards.</p>
     <div style="flex:1;min-height:6px"></div>
     <label class="field has-ic"><span>Your name</span>${icon("user")}<input id="nameInput" placeholder="Akash" value="${esc(state.settings.name || "")}"></label>
     <label class="field has-ic"><span>Week 1 starts on (Monday)</span>${icon("calendar")}<input type="date" id="startInput" value="${dateKey(mondayOf(new Date()))}"></label>
-    <button class="btn dark wide" data-action="saveStart">Let's go ${icon("arrow")}</button></div>`;
+    <button class="btn primary wide big" data-action="saveStart">Start the AI/ML roadmap ${icon("arrow")}</button>
+    <button class="btn ghost wide" data-action="onboardOwn" style="margin-top:8px">${icon("sparkle")} Learn a different topic</button></div>`;
 }
 
 function viewToday() {
@@ -305,7 +325,8 @@ function viewToday() {
     }
   }
   return `${head({ title: pos.after ? "All done" : `Week ${n}`, hello, right: headRight() })}
-    <div class="pills"><span class="pill flame">${icon("flame")} ${streak()}-day streak</span><span class="pill xp">${icon("bolt")} ${xpTotal()} XP</span>${pos.before ? "" : `<span class="pill">${DAY_NAMES[pos.day]}</span>`}</div>
+    ${homePills()}
+    ${trackBar("AI/ML interview roadmap")}
     ${backupBanner()}
     <a class="card hero ${qr ? "done-today" : ""}" href="#/quiz">
       <div class="hero-top"><h2>Daily Quiz</h2><span class="tag">5 min</span></div>
@@ -313,6 +334,7 @@ function viewToday() {
       <div class="hero-art">${scene("quiz")}</div>
       <span class="play ${qr ? "done" : ""}">${icon(qr ? "check" : "play")}</span></a>
     ${task}
+    ${reviewCard()}
     <div class="quick">
       <a class="qa" href="#/drill"><span class="bubble b1">${icon("mic")}</span>Mock drill</a>
       <button class="qa" data-action="newNote" data-week="${n}"><span class="bubble b2">${icon("note")}</span>Quick note</button>
@@ -328,19 +350,6 @@ function scoreHistory() {
     <p class="small muted" style="margin:0">8+ out of 12 means the week stuck.</p></div>`;
 }
 
-function viewLibrary() {
-  const done = state.projects.filter((p) => p.status === "Done").length;
-  const row = (href, cls, ic, title, sub) => `<a href="${href}"><span class="lic ${cls}">${icon(ic)}</span><span class="lt"><b>${title}</b><small>${sub}</small></span>${icon("chev")}</a>`;
-  return `${head({ title: "Library", hello: "Everything you've built" })}
-    <div class="lib">
-      ${row("#/plan", "c1", "plan", "12-week plan", `${overallPct()}% complete · tap a week for daily topics`)}
-      ${row("#/notes", "c2", "note", "Notes", `${state.notes.length} note${state.notes.length === 1 ? "" : "s"}`)}
-      ${row("#/projects", "c3", "box", "Projects", `${done} of ${state.projects.length} done`)}
-      ${row("#/audio", "c4", "mic", "Recordings", `${state.recordings.length} recording${state.recordings.length === 1 ? "" : "s"}`)}
-      ${row("#/guide", "c5", "book", "Guide & resources", "Rubric, interview tips, free courses")}
-    </div>`;
-}
-
 function viewStats() {
   const pos = position();
   const n = pos?.week || 1;
@@ -354,8 +363,8 @@ function viewStats() {
   const quizDays = Object.keys(state.progress).filter((k) => k.startsWith("quiz.")).length;
   return `${head({ title: "Stats", hello: "Your progress" })}
     <div class="stat-grid">
-      <div class="stat"><div class="sv"><span style="color:#f97316">${icon("flame")}</span>${streak()}</div><div class="sl">day streak</div></div>
-      <div class="stat"><div class="sv"><span style="color:#f59e0b">${icon("bolt")}</span>${xpTotal()}</div><div class="sl">total XP</div></div>
+      <div class="stat"><div class="sv"><span class="c-flame">${icon("flame")}</span>${streak()}</div><div class="sl">day streak</div></div>
+      <div class="stat"><div class="sv"><span class="c-bolt">${icon("bolt")}</span>${xpTotal()}</div><div class="sl">total XP</div></div>
       <div class="stat"><div class="sv">${quizDays}</div><div class="sl">${quizDays === 1 ? "quiz" : "quizzes"} taken</div></div>
       <div class="stat"><div class="sv">${state.notes.length + state.recordings.length}</div><div class="sl">notes + recordings</div></div>
     </div>
@@ -368,15 +377,38 @@ function viewStats() {
     <div class="card"><h3>Last 7 days</h3>
       <div class="qdays">${days.map((d) => `<div><i class="${d.act ? "on" : ""}">${d.q ? d.q.score : d.act ? icon("check") : ""}</i>${d.label}</div>`).join("")}</div>
       <p class="small muted" style="margin:10px 0 0">Filled circles are active days; numbers are your daily quiz score.</p></div>
-    <div class="card"><h3>Week by week</h3><div class="wk-bars">${WEEKS.map((x) => `<a href="#/week/${x.week}"><span class="muted">Week ${x.week}</span>${bar(weekPct(x))}<b>${weekPct(x)}%</b></a>`).join("")}</div></div>
+    ${studyCard()}
+    ${plansStatsCard()}
+    <div class="card"><h3>Roadmap week by week</h3><div class="wk-bars">${WEEKS.map((x) => `<a href="#/week/${x.week}"><span class="muted">Week ${x.week}</span>${bar(weekPct(x))}<b>${weekPct(x)}%</b></a>`).join("")}</div></div>
     ${scoreHistory()}`;
+}
+
+function studyCard() {
+  const days = [];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); days.push({ label: "SMTWTFS"[d.getDay()], m: studyMinutes(dateKey(d)) }); }
+  const goal = dailyGoal();
+  const max = Math.max(goal, ...days.map((d) => d.m), 1);
+  const total = days.reduce((a, d) => a + d.m, 0);
+  return `<div class="card"><div class="row between"><h3 style="margin:0">Study time</h3><span class="tag lav">${total} min this week</span></div>
+    <div class="mins">${days.map((d) => `<div class="${d.m >= goal ? "met" : ""}"><span style="height:${(d.m / max) * 100}%"></span><small>${d.label}</small></div>`).join("")}<i class="goal-line" style="bottom:calc(20px + (100% - 20px) * ${(goal / max).toFixed(3)})"></i></div>
+    <p class="small muted" style="margin:6px 0 0">Daily goal ${goal} min. Counts focus sessions and finished lessons.</p></div>`;
+}
+function plansStatsCard() {
+  if (!state.plans.length) return "";
+  const lessons = state.plans.reduce((a, p) => a + planCounts(p).done, 0);
+  const reviews = state.plans.reduce((a, p) => a + (p.progress?.reviews || 0), 0);
+  return `<div class="card"><h3>Learning plans</h3><div class="mini-stats"><div><b>${lessons}</b><small>lessons</small></div><div><b>${masteredCount(state.plans)}</b><small>cards mastered</small></div><div><b>${reviews}</b><small>reviews</small></div></div>
+    ${state.plans.map((p) => { const c = planCounts(p); return `<a class="wk-row" href="#/track/${p.id}"><span class="muted">${esc(p.title)}</span>${bar(c.pct)}<b>${c.pct}%</b></a>`; }).join("")}</div>`;
 }
 
 function viewPlan() {
   const pos = position();
   const filters = [["all", "All", 12], ...PHASES.map((p, i) => [String(i), p.name, p.weeks.length])];
   const list = WEEKS.filter((w) => ui.planFilter === "all" || PHASES[Number(ui.planFilter)].weeks.includes(w.week));
-  return `${head({ title: "Plan", back: "#/library" })}
+  const other = activePlan();
+  return `${head({ title: "Roadmap", back: "#/learn" })}
+    ${other ? `<div class="banner">${icon("layers")}<div><b>Home shows “${esc(other.title)}”</b><br>Switch Home back to this roadmap?</div><button class="btn sm dark" data-action="setActive" data-id="roadmap">Switch</button></div>` : ""}
+    ${!state.settings.startDate ? `<div class="banner">${icon("calendar")}<div><b>No start date yet</b><br>Set one in Profile to follow the roadmap day by day.</div><a class="btn sm dark" href="#/settings">Set</a></div>` : ""}
     ${chips(filters, ui.planFilter, "planFilter")}
     ${list.map((w) => {
       const pct = weekPct(w);
@@ -590,14 +622,18 @@ function viewFocus() {
   const total = focus.minutes * 60;
   clearInterval(focusTimer);
   if (focus.running) focusTimer = setInterval(updateFocus, 500);
-  const key = row ? `w${w.week}.day.${row.day}` : null;
+  const plan = activePlan();
+  const nx = plan && nextLesson(plan);
+  const key = !plan && row ? `w${w.week}.day.${row.day}` : null;
+  const subtitle = nx ? esc(nx.l.title) : !plan && row ? mdi(row.topic) : "";
   return `${head({ title: "Focus", back: "#/today" })}
     <div class="card center"><div class="focus-ring" id="fring">${ring(left / total, 260, 16)}<div class="v"><b id="ftime">${fmtClock(left)}</b><span>${focus.finished ? "Session complete" : focus.running ? "Stay with it" : "Ready when you are"}</span></div></div>
-      ${row ? `<div class="small muted" style="margin:-2px 0 14px">${mdi(row.topic)}</div>` : ""}
+      ${subtitle ? `<div class="small muted" style="margin:-2px 0 14px">${subtitle}</div>` : ""}
       <div class="lengths">${FOCUS_LENGTHS.map((m) => `<button class="chip ${focus.minutes === m ? "on" : ""}" data-action="focusLen" data-val="${m}" ${focus.running ? "disabled" : ""}>${m} min</button>`).join("")}</div>
       <div class="row stretch"><button class="btn" data-action="focusReset">Reset</button>
       <button class="btn dark" data-action="focusToggle">${icon(focus.running ? "pause" : "play")} ${focus.running ? "Pause" : left < total ? "Resume" : "Start"}</button></div>
       ${focus.finished && key ? `<button class="btn honey wide" style="margin-top:10px" data-action="toggleDone" data-key="${key}">${icon("check")} ${state.progress[key] ? "Today's task is done" : "Mark today's task done"}</button>` : ""}
+      ${focus.finished && nx ? `<a class="btn honey wide" style="margin-top:10px" href="#/lesson/${plan.id}/${nx.l.id}">${icon("book")} Back to the lesson</a>` : ""}
     </div>
     <div class="card"><div class="eyebrow">${icon("star")} Focus rules</div><p class="small" style="margin:0">Phone face down, one tab open. Try alone for 20 minutes before asking AI for a hint, and ask for a hint, never the answer.</p></div>`;
 }
@@ -613,6 +649,8 @@ function updateFocus() {
     focus.remaining = 0;
     clearInterval(focusTimer);
     releaseWake();
+    addStudySeconds(focus.segStart || focus.minutes * 60);
+    focus.segStart = 0;
     markActive();
     saveProgress();
     cheer();
@@ -745,6 +783,7 @@ function viewProject(id) {
 function linkLabel(r) {
   if (r.linkType === "project") return state.projects.find((p) => p.id === r.linkId)?.title || "Project";
   if (r.linkType === "question") return `Week ${r.week} question`;
+  if (r.linkType === "lesson") return planById(String(r.linkId).split(":")[0])?.title || "Lesson";
   if (r.week) return `Week ${r.week}`;
   return "General";
 }
@@ -799,22 +838,805 @@ function viewSettings() {
       <div style="flex:1"><input class="title-input" style="font-size:22px" placeholder="Your name" value="${esc(state.settings.name || "")}" data-input="setting" data-field="name">
       <div class="small muted">${xpTotal()} XP · ${streak()}-day streak · ${overallPct()}% of roadmap</div></div></div>
     <div class="card"><h3>Google Drive backup</h3>
-      <p class="small muted">One file with progress, notes, projects and every recording. In the share sheet choose <b>Drive</b>, pick a folder, save.</p>
+      <p class="small muted">One file with progress, learning plans, notes, projects and every recording. In the share sheet choose <b>Drive</b>, pick a folder, save. API keys are never included.</p>
       <p class="small">${last ? `Last backup ${fmtDateTime(last)}` : "No backup yet."}</p>
       <div class="stack"><button class="btn dark wide" data-action="backup">${icon("cloud")} Back up to Google Drive</button>
       <button class="btn wide" data-action="restore">Restore from a backup file</button></div>
       <input type="file" id="restoreInput" accept="application/json,.json" hidden>
       <p class="small muted" style="margin:10px 0 0">Restoring replaces everything on this phone.</p></div>
+    <a class="card link-card" href="#/settings/ai"><span class="bubble b3">${icon("sparkle")}</span><span class="lt"><b>AI assistant</b><small>${currentAi().ready ? `${esc(currentAi().name)} is connected` : "Add a Gemini, OpenAI, Claude or OpenRouter key"}</small></span>${icon("chev")}</a>
+    <div class="card"><h3>Appearance</h3><div class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${(state.settings.theme || "system") === v ? "on" : ""}" data-action="theme" data-val="${v}">${l}</button>`).join("")}</div></div>
+    <div class="card"><h3>Daily goal</h3><p class="small muted">Minutes of study a day, from focus sessions and finished lessons.</p>
+      <div class="seg">${DAILY_GOALS.map((g) => `<button class="${dailyGoal() === g ? "on" : ""}" data-action="goal" data-val="${g}">${g} min</button>`).join("")}</div></div>
     <div class="card"><h3>Study reminders</h3>
       <div class="setting"><div class="s"><b>Daily reminder</b><div class="small muted">${rem.on ? `Every day at ${rem.time}` : "Off"}</div></div><button class="btn sm" data-action="reminders">Edit</button></div></div>
     <div class="card"><h3>Schedule</h3><label class="field"><span>Week 1 starts (Monday)</span><input type="date" id="startInput" value="${esc(state.settings.startDate || "")}"></label>
       <button class="btn wide" data-action="saveStart">Save schedule</button></div>
     <a class="card" href="#/guide" style="display:flex;gap:12px;align-items:center;font-weight:600">${icon("book")} <span style="flex:1">Guide, rubric and free resources</span>${icon("chev")}</a>
-    <p class="small muted center">Roadmap Tracker 1.2 · ${state.notes.length} notes · ${state.projects.length} projects · ${state.recordings.length} recordings</p>`;
+    <p class="small muted center">Roadmap Tracker 2.0 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.recordings.length, "recording")}</p>`;
 }
 function viewGuide() {
   return `${head({ title: "Guide", back: "#/library" })}${Object.values(roadmap.guide).map((s) => `<div class="card prose">${mdb(s)}</div>`).join("")}`;
 }
+
+// ---------- learning plans (any topic) ----------
+const LESSON_STEPS = [["learn", "Learn"], ["practice", "Practice"], ["quiz", "Quiz"], ["reflect", "Reflect"]];
+const DAILY_GOALS = [20, 40, 60, 90];
+const PLAN_RES = { video: ["play", "Watch", "b1"], course: ["play", "Course", "b1"], docs: ["book", "Docs", "b2"], article: ["book", "Read", "b2"], book: ["book", "Book", "b2"], practice: ["bolt", "Practise", "b3"], tool: ["bolt", "Tool", "b3"] };
+const aiKeys = {}; // provider -> masked key; the key itself is read from secure storage only when a request is sent
+let aiBusy = null;
+const capFirst = (s) => String(s || "").charAt(0).toUpperCase() + String(s || "").slice(1);
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+const planById = (id) => state.plans.find((p) => p.id === id);
+const activePlan = () => (state.settings.activeTrack && state.settings.activeTrack !== "roadmap" ? planById(state.settings.activeTrack) || null : null);
+function lessonsOf(plan) {
+  const out = [];
+  plan.modules.forEach((m, mi) => m.lessons.forEach((l, li) => out.push({ m, l, mi, li })));
+  return out;
+}
+const lessonState = (plan, lid) => plan.progress?.lessons?.[lid] || {};
+const lessonDone = (plan, lid) => !!lessonState(plan, lid).done;
+function planCounts(plan) {
+  const all = lessonsOf(plan);
+  const done = all.filter((x) => lessonDone(plan, x.l.id)).length;
+  return { done, total: all.length, pct: all.length ? Math.round((done / all.length) * 100) : 0 };
+}
+const nextLesson = (plan) => lessonsOf(plan).find((x) => !lessonDone(plan, x.l.id)) || null;
+function findLesson(plan, lid) {
+  const all = lessonsOf(plan);
+  const i = all.findIndex((x) => x.l.id === lid);
+  return i < 0 ? null : { ...all[i], index: i, prev: all[i - 1] || null, next: all[i + 1] || null, count: all.length };
+}
+function freshPlanProgress() { return { lessons: {}, cards: {}, reviews: 0, quizCorrect: 0, projects: {} }; }
+async function savePlan(plan) {
+  plan.updatedAt = new Date().toISOString();
+  await db.put("plans", plan);
+}
+function lessonProgress(plan, lid) {
+  plan.progress ||= freshPlanProgress();
+  plan.progress.lessons ||= {};
+  return (plan.progress.lessons[lid] ||= {});
+}
+function planPace(plan) {
+  const { done, total } = planCounts(plan);
+  if (total && done >= total) return { label: "Complete", tone: "mint" };
+  const days = Math.max(1, (plan.durationWeeks || 1) * 7);
+  const elapsed = Math.floor((startOfDay(new Date()) - startOfDay(new Date(plan.createdAt))) / 86400000) + 1;
+  const expected = Math.min(total, Math.ceil(total * Math.min(1, elapsed / days)));
+  const diff = done - expected;
+  if (diff >= 1) return { label: `${diff} ahead`, tone: "mint" };
+  if (diff >= -1) return { label: "On track", tone: "lav" };
+  return { label: `${-diff} behind`, tone: "rose" };
+}
+function addStudySeconds(sec) {
+  if (!(sec >= 30)) return;
+  const m = (state.progress._study ||= {});
+  m[dateKey()] = (m[dateKey()] || 0) + Math.round(sec);
+}
+const studyMinutes = (k = dateKey()) => Math.round(((state.progress._study || {})[k] || 0) / 60);
+const dailyGoal = () => Number(state.settings.dailyGoal) || 40;
+function planXp() {
+  let x = 0;
+  for (const p of state.plans) {
+    const pr = p.progress || {};
+    x += Object.values(pr.lessons || {}).filter((v) => v.done).length * XP.lesson + (pr.quizCorrect || 0) * XP.quizCorrect + (pr.reviews || 0) * XP.review;
+  }
+  return x;
+}
+
+// ----- AI settings helpers -----
+function currentAi() {
+  const provider = state.settings.aiProvider;
+  const p = PROVIDERS[provider];
+  if (!p) return { ready: false };
+  const ready = !!aiKeys[provider] || (provider === "custom" && !!state.settings.aiBaseUrl);
+  return { provider, name: p.short, ready };
+}
+async function aiConfig(provider = state.settings.aiProvider) {
+  return {
+    provider,
+    apiKey: await getKey(provider),
+    model: (state.settings.aiModels || {})[provider] || PROVIDERS[provider]?.defaultModel || "",
+    baseUrl: state.settings.aiBaseUrl || "",
+  };
+}
+async function loadAiKeys() {
+  for (const k of Object.keys(PROVIDERS)) {
+    try { const v = await getKey(k); if (v) aiKeys[k] = maskKey(v); else delete aiKeys[k]; } catch { delete aiKeys[k]; }
+  }
+}
+async function runAi(label, opts) {
+  const token = uid();
+  aiBusy = token;
+  openSheet(`<div class="busy"><div class="spinner"></div><h3>${esc(label)}</h3>
+    <p class="small muted">A full plan can take a few minutes. Keep the app open.</p>
+    <button class="btn wide" data-action="aiCancel">Cancel</button></div>`);
+  aiBusy = token;
+  try {
+    const text = await complete(await aiConfig(), opts);
+    if (aiBusy !== token) return null;
+    return text;
+  } finally {
+    if (aiBusy === token) closeSheet();
+  }
+}
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.cssText = "position:fixed;opacity:0;top:0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    ta.remove();
+    return ok;
+  }
+}
+async function shareText(text, title) {
+  try {
+    if (native()) await Share.share({ title, text, dialogTitle: "Send to an AI app" });
+    else if (navigator.share) await navigator.share({ title, text });
+    else { await copyText(text); toast("Copied. Paste it into any AI chat."); }
+  } catch (e) {
+    if (!String(e.message || e).toLowerCase().includes("cancel")) toast("Couldn't share: " + (e.message || e));
+  }
+}
+
+// ----- home for a learning plan -----
+function viewHome() {
+  const plan = activePlan();
+  if (plan) return viewPlanHome(plan);
+  if (!state.settings.startDate) return viewNoSchedule();
+  return viewToday();
+}
+function homePills() {
+  const mins = studyMinutes();
+  return `<div class="pills"><span class="pill flame">${icon("flame")} ${streak()}-day streak</span><span class="pill xp">${icon("bolt")} ${xpTotal()} XP</span>
+    <span class="pill goal ${mins >= dailyGoal() ? "met" : ""}">${icon("timer")} ${mins}/${dailyGoal()} min</span></div>`;
+}
+function trackBar(name) {
+  if (!state.plans.length) return `<a class="track-bar" href="#/new-plan"><span class="tb-ic">${icon("sparkle")}</span><span class="tb-t"><small>New</small><b>Learn any topic with a guided plan</b></span>${icon("chev")}</a>`;
+  return `<a class="track-bar" href="#/learn"><span class="tb-ic">${icon("layers")}</span><span class="tb-t"><small>Learning track</small><b>${esc(name)}</b></span><span class="sw">Switch</span></a>`;
+}
+function reviewCard() {
+  const n = dueCards(state.plans).length;
+  if (!n) return "";
+  return `<a class="card link-card" href="#/review"><span class="bubble b2">${icon("layers")}</span><span class="lt"><b>${plural(n, "flashcard")} to review</b><small>About ${Math.max(1, Math.round(n / 4))} min · locks in what you learned</small></span>${icon("chev")}</a>`;
+}
+function viewNoSchedule() {
+  return `${head({ title: "Home", hello: `Hi ${esc(state.settings.name || "there")} 👋`, right: headRight() })}
+    ${homePills()}
+    <div class="card"><div class="eyebrow">${icon("plan")} 12-week AI/ML roadmap</div><h3>Pick a start date</h3>
+      <p class="small muted">The roadmap is ready whenever you are. Choose the Monday that Week 1 starts.</p>
+      <label class="field"><span>Week 1 starts (Monday)</span><input type="date" id="startInput" value="${dateKey(mondayOf(new Date()))}"></label>
+      <button class="btn dark wide" data-action="saveStart">Start the roadmap</button></div>
+    <a class="card cta-card" href="#/new-plan"><span class="cta-ic">${icon("sparkle")}</span><span class="cb"><b>Or learn something else</b><small>Any topic. AI writes the lessons, quizzes and flashcards.</small></span>${icon("arrow")}</a>`;
+}
+function viewPlanHome(plan) {
+  const c = planCounts(plan);
+  const nx = nextLesson(plan);
+  const pace = planPace(plan);
+  const started = nx && Object.keys(lessonState(plan, nx.l.id)).length;
+  const next = nx ? `<div class="card lesson-next">
+      <div class="eyebrow">${icon("book")} Up next · ${esc(nx.m.title)}</div>
+      <h3>${esc(nx.l.title)}</h3>
+      <div class="meta-row"><span>${icon("timer")} ${nx.l.minutes} min</span>${nx.l.quiz.length ? `<span>${icon("bulb")} ${plural(nx.l.quiz.length, "question")}</span>` : ""}${nx.l.flashcards.length ? `<span>${icon("layers")} ${plural(nx.l.flashcards.length, "card")}</span>` : ""}</div>
+      ${nx.l.objectives.length ? `<ul class="pts small">${nx.l.objectives.slice(0, 3).map((o) => `<li>${safeMdInline(o)}</li>`).join("")}</ul>` : ""}
+      <a class="btn primary wide" href="#/lesson/${plan.id}/${nx.l.id}">${icon("play")} ${started ? "Continue lesson" : "Start lesson"}</a></div>`
+    : `<div class="card center"><div class="art" style="width:180px;margin:0 auto">${mascot("cheer", true)}</div><h3>You finished every lesson</h3>
+      <p class="small muted">Keep reviewing your flashcards${plan.capstone ? " and build the capstone project" : ""}.</p><a class="btn wide" href="#/track/${plan.id}">Open the plan</a></div>`;
+  return `${head({ title: "Home", hello: `Hi ${esc(state.settings.name || "there")} 👋`, right: headRight() })}
+    ${homePills()}
+    ${backupBanner()}
+    <a class="card track-hero" href="#/track/${plan.id}">
+      <div class="ring sm">${ring(c.pct / 100, 76, 8)}<div class="v">${c.pct}%</div></div>
+      <div class="th"><div class="eyebrow">${capFirst(plan.level)} · ${c.done}/${c.total} lessons</div><div class="tt">${esc(plan.title)}</div><span class="tag ${pace.tone}">${pace.label}</span></div>${icon("chev")}</a>
+    ${next}
+    ${reviewCard()}
+    <div class="quick">
+      <a class="qa" href="#/review"><span class="bubble b1">${icon("layers")}</span>Flashcards</a>
+      <a class="qa" href="#/focus"><span class="bubble b2">${icon("timer")}</span>Focus</a>
+      <a class="qa" href="#/learn"><span class="bubble b3">${icon("list")}</span>All tracks</a>
+    </div>`;
+}
+
+// ----- learn tab -----
+function viewLearn() {
+  const roadmapActive = !activePlan();
+  const due = dueCards(state.plans).length;
+  const done = state.projects.filter((p) => p.status === "Done").length;
+  const row = (href, cls, ic, title, sub) => `<a href="${href}"><span class="lic ${cls}">${icon(ic)}</span><span class="lt"><b>${title}</b><small>${sub}</small></span>${icon("chev")}</a>`;
+  const trackRow = (href, title, sub, pct, active) => `<a class="card track-row ${active ? "active" : ""}" href="${href}">
+    <div class="ring xs">${ring(pct / 100, 52, 6)}<div class="v">${pct}%</div></div>
+    <span class="tb"><b>${title}</b><small>${sub}</small></span>${active ? `<span class="tag lav">On Home</span>` : icon("chev")}</a>`;
+  const plans = [...state.plans].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  return `${head({ title: "Learn", hello: "Your tracks and tools" })}
+    <a class="card cta-card" href="#/new-plan"><span class="cta-ic">${icon("sparkle")}</span><span class="cb"><b>New learning plan</b><small>Any topic. AI writes the lessons, quizzes and flashcards.</small></span>${icon("arrow")}</a>
+    <div class="section-title">Tracks</div>
+    ${trackRow("#/plan", "AI/ML interview roadmap", `12 weeks · ${overallPct()}% complete`, overallPct(), roadmapActive)}
+    ${plans.map((p) => { const c = planCounts(p); return trackRow(`#/track/${p.id}`, esc(p.title), `${c.done}/${c.total} lessons · ${capFirst(p.level)}`, c.pct, state.settings.activeTrack === p.id); }).join("")}
+    <div class="section-title">Tools</div>
+    <div class="lib">
+      ${row("#/review", "c1", "layers", "Flashcard review", due ? `${due} due today` : "Nothing due right now")}
+      ${row("#/import", "c5", "upload", "Import a plan", "Paste an AI answer or open a plan file")}
+      ${row("#/notes", "c2", "note", "Notes", plural(state.notes.length, "note"))}
+      ${row("#/projects", "c3", "box", "Projects", `${done} of ${state.projects.length} done`)}
+      ${row("#/audio", "c4", "mic", "Recordings", plural(state.recordings.length, "recording"))}
+      ${row("#/guide", "c5", "book", "Guide & resources", "Rubric, interview tips, free courses")}
+    </div>`;
+}
+
+// ----- new plan -----
+function npPrompt() { return buildPlanPrompt(ui.newPlan); }
+function npCountText() {
+  const f = ui.newPlan;
+  const n = Math.max(1, Number(f.weeks) || 1) * Math.max(1, Number(f.daysPerWeek) || 1);
+  return `${plural(n, "lesson")}${n > 30 && f.detail !== "compact" ? ". For a plan this big, Compact detail is more reliable." : ""}`;
+}
+function viewNewPlan() {
+  const f = ui.newPlan;
+  const ai = currentAi();
+  const seg = (field, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${String(f[field]) === String(v) ? "on" : ""}" data-action="npSet" data-field="${field}" data-val="${v}">${l}</button>`).join("")}</div>`;
+  return `${head({ title: "New plan", back: "#/learn" })}
+    <div class="card intro-card"><div class="eyebrow">${icon("sparkle")} Learn anything</div>
+      <p class="small" style="margin:0">Say what you want to learn. An AI writes a full course for you: daily lessons, trusted resources, practice, quizzes and flashcards. You study it here.</p></div>
+    <div class="card form">
+      <label class="field"><span>Topic</span><input data-input="np" data-field="topic" value="${esc(f.topic)}" placeholder="e.g. Kubernetes, Spanish, linear algebra"></label>
+      <label class="field"><span>Your goal</span><input data-input="np" data-field="goal" value="${esc(f.goal)}" placeholder="e.g. Pass the CKA exam in two months"></label>
+      <div class="field"><span>Your level</span>${seg("level", LEVELS.map((l) => [l, capFirst(l)]))}</div>
+      <div class="grid2">
+        <label class="field"><span>Weeks</span><input type="number" inputmode="numeric" min="1" max="26" data-input="np" data-field="weeks" value="${esc(f.weeks)}"></label>
+        <label class="field"><span>Days a week</span><input type="number" inputmode="numeric" min="1" max="7" data-input="np" data-field="daysPerWeek" value="${esc(f.daysPerWeek)}"></label>
+      </div>
+      <div class="field"><span>Minutes a day</span>${seg("minutesPerDay", [[20, "20"], [40, "40"], [60, "60"], [90, "90"]])}</div>
+      <div class="field"><span>Detail</span>${seg("detail", [["compact", "Compact"], ["standard", "Standard"], ["deep", "Deep"]])}</div>
+      <div class="field"><span>Teaching style</span>${seg("style", [["balanced", "Balanced"], ["theory", "Theory first"], ["hands-on", "Hands-on"]])}</div>
+      <label class="field"><span>What you already know (optional)</span><textarea rows="2" data-input="np" data-field="background" placeholder="e.g. I know Python and basic statistics">${esc(f.background)}</textarea></label>
+      <p class="small muted" id="npCount" style="margin:0">${npCountText()}</p>
+    </div>
+    ${ai.ready ? `<button class="btn primary wide big" data-action="npGenerate">${icon("sparkle")} Generate with ${esc(ai.name)}</button><div class="or"><span>or use any AI app</span></div>` : ""}
+    <div class="card">
+      <div class="eyebrow">${icon("copy")} ${ai.ready ? "Copy and paste" : "Works with any AI app, free"}</div>
+      <ol class="steps"><li><b>Copy the prompt.</b> It already includes your answers above.</li><li><b>Paste it</b> into ChatGPT, Gemini, Claude, Copilot or any other AI chat.</li><li><b>Copy the AI's whole reply</b> and paste it back here.</li></ol>
+      <div class="row stretch"><button class="btn" data-action="npCopy">${icon("copy")} Copy prompt</button><button class="btn" data-action="npShare">${icon("share")} Send to app</button></div>
+      <a class="btn dark wide" href="#/import" style="margin-top:10px">${icon("upload")} Paste the AI's reply</a>
+      <details class="prompt-preview"><summary>See the prompt</summary><pre id="npPrompt">${esc(npPrompt())}</pre></details>
+    </div>
+    ${ai.ready ? "" : `<a class="card link-card" href="#/settings/ai"><span class="bubble b3">${icon("key")}</span><span class="lt"><b>Have an API key?</b><small>Add Gemini, OpenAI, Claude or OpenRouter to generate plans in one tap.</small></span>${icon("chev")}</a>`}`;
+}
+
+// ----- import -----
+function viewImport() {
+  const r = ui.importResult;
+  if (r?.plan) return `${head({ title: "Preview", back: "#/learn" })}${planPreview(r)}`;
+  const errs = r && !r.plan ? `<div class="card warn-card" id="importErrors"><div class="eyebrow">${icon("x")} The plan couldn't be loaded</div>
+      <ul class="pts">${r.errors.map((e) => `<li>${esc(e)}</li>`).join("")}</ul>
+      <p class="small" style="margin:8px 0">Fix the text above, or send the AI a short message asking it to correct these problems.</p>
+      <button class="btn sm" data-action="copyFix">${icon("copy")} Copy a fix-it message</button></div>` : "";
+  return `${head({ title: "Import plan", back: "#/learn" })}
+    <div class="card"><div class="eyebrow">${icon("upload")} Paste the AI's reply</div>
+      <textarea id="importText" class="paste" rows="9" spellcheck="false" placeholder="Paste the whole reply here. Extra text around the JSON is fine.">${esc(ui.importText || "")}</textarea>
+      <div class="row stretch"><button class="btn" data-action="pasteClip">${icon("copy")} Paste</button><button class="btn" data-action="importFile">${icon("upload")} Open file</button></div>
+      <button class="btn primary wide" data-action="importCheck" style="margin-top:10px">Check and preview</button>
+      <input type="file" id="planFile" accept="application/json,.json,text/plain,.txt" hidden></div>
+    ${errs}
+    <p class="small muted center">No reply yet? <a href="#/new-plan">Get the prompt</a> and paste it into any AI chat.</p>`;
+}
+function planPreview(r) {
+  const p = r.plan;
+  const s = planStats(p);
+  return `<div class="card plan-preview"><div class="eyebrow ok">${icon("check")} Ready to import</div>
+      <h2>${esc(p.title)}</h2>${p.summary ? `<p class="muted">${esc(p.summary)}</p>` : ""}
+      <div class="mini-stats"><div><b>${s.modules}</b><small>modules</small></div><div><b>${s.lessons}</b><small>lessons</small></div><div><b>${s.quiz}</b><small>questions</small></div><div><b>${s.cards}</b><small>cards</small></div></div>
+      <div class="small muted">${capFirst(p.level)} · about ${Math.max(1, Math.round(s.minutes / 60))} hours in total</div>
+      <div class="mod-list">${p.modules.map((m, i) => `<div><span class="mnum">${i + 1}</span><b>${esc(m.title)}</b><small>${plural(m.lessons.length, "lesson")}</small></div>`).join("")}</div></div>
+    ${r.warnings.length ? `<details class="card"><summary class="small">${plural(r.warnings.length, "small fix")} made while importing</summary><ul class="pts small">${r.warnings.slice(0, 40).map((w) => `<li>${esc(w)}</li>`).join("")}</ul></details>` : ""}
+    <label class="check-line"><input type="checkbox" id="makeActive" checked> Show this plan on Home</label>
+    <button class="btn primary wide big" data-action="importSave">${icon("plus")} Add to my tracks</button>
+    <button class="btn wide" data-action="importEdit" style="margin-top:8px">Back to the text</button>`;
+}
+
+// ----- one plan -----
+function projectBlock(plan, key, pr, label) {
+  const st = plan.progress?.projects?.[key] || [];
+  const done = pr.steps.filter((_, i) => st[i]).length;
+  return `<div class="proj"><div class="row between"><div class="eyebrow" style="margin:0">${icon("box")} ${label}</div>${pr.steps.length ? `<span class="tag ${done === pr.steps.length ? "mint" : "lav"}">${done}/${pr.steps.length}</span>` : ""}</div>
+    <h4>${esc(pr.title)}</h4>${pr.brief ? `<div class="small prose">${safeMd(pr.brief)}</div>` : ""}
+    ${pr.steps.map((s, i) => `<div class="check" data-action="planStep" data-id="${plan.id}" data-key="${key}" data-i="${i}"><span class="tick sm ${st[i] ? "on" : ""}">${icon("check")}</span><span class="label">${safeMdInline(s)}</span></div>`).join("")}</div>`;
+}
+function viewTrack(id) {
+  const plan = planById(id);
+  if (!plan) return viewLearn();
+  const c = planCounts(plan);
+  const active = state.settings.activeTrack === plan.id;
+  const nx = nextLesson(plan);
+  const pace = planPace(plan);
+  const openIdx = nx ? nx.mi : -1;
+  const modules = plan.modules.map((m, mi) => {
+    const done = m.lessons.filter((l) => lessonDone(plan, l.id)).length;
+    return `<details class="card module" ${mi === openIdx ? "open" : ""}><summary><span class="mnum ${done === m.lessons.length ? "done" : ""}">${done === m.lessons.length ? icon("check") : mi + 1}</span><span class="mt"><b>${esc(m.title)}</b><small>${done}/${m.lessons.length} lessons</small></span>${icon("chev")}</summary>
+      ${m.summary ? `<p class="small muted">${esc(m.summary)}</p>` : ""}
+      <div class="lessons">${m.lessons.map((l) => `<a class="lesson-row ${lessonDone(plan, l.id) ? "done" : ""} ${nx && nx.l.id === l.id ? "next" : ""}" href="#/lesson/${plan.id}/${l.id}"><span class="tick sm ${lessonDone(plan, l.id) ? "on" : ""}">${icon("check")}</span><span class="lr"><b>${esc(l.title)}</b><small>${l.minutes} min${l.quiz.length ? ` · ${plural(l.quiz.length, "question")}` : ""}</small></span>${icon("chev")}</a>`).join("")}</div>
+      ${m.project ? projectBlock(plan, m.id, m.project, "Module project") : ""}</details>`;
+  }).join("");
+  return `${head({ title: "Plan", back: "#/learn", right: `<button class="circle" data-action="planMenu" data-id="${plan.id}" aria-label="Plan options">${icon("more")}</button>` })}
+    <div class="card track-head">
+      <div class="row between"><span class="tag lav">${capFirst(plan.level)}</span><span class="tag ${pace.tone}">${pace.label}</span></div>
+      <h2>${esc(plan.title)}</h2>${plan.summary ? `<p class="muted small">${esc(plan.summary)}</p>` : ""}
+      <div class="progress-line">${bar(c.pct)}<b>${c.pct}%</b></div>
+      <div class="small muted">${c.done} of ${c.total} lessons · ${plural(plan.modules.length, "module")} · ${plan.minutesPerDay} min a day</div>
+      <div class="row stretch" style="margin-top:14px">${active ? "" : `<button class="btn" data-action="setActive" data-id="${plan.id}">Show on Home</button>`}${nx ? `<a class="btn primary" href="#/lesson/${plan.id}/${nx.l.id}">${icon("play")} ${c.done ? "Continue" : "Start"}</a>` : ""}</div>
+    </div>
+    ${plan.outcomes.length || plan.prerequisites.length ? `<details class="card"><summary class="eyebrow" style="margin:0">${icon("star")} What you'll be able to do</summary>
+      <ul class="pts">${plan.outcomes.map((o) => `<li>${safeMdInline(o)}</li>`).join("")}</ul>
+      ${plan.prerequisites.length ? `<div class="eyebrow" style="margin-top:10px">Before you start</div><ul class="pts small">${plan.prerequisites.map((o) => `<li>${safeMdInline(o)}</li>`).join("")}</ul>` : ""}</details>` : ""}
+    ${modules}
+    ${plan.capstone ? `<div class="card">${projectBlock(plan, "capstone", plan.capstone, "Capstone project")}</div>` : ""}`;
+}
+
+// ----- lesson player -----
+function planResRow(r) {
+  const [ic, verb, cls] = PLAN_RES[r.type] || PLAN_RES.article;
+  const search = r.url.includes("youtube.com/results");
+  return `<button class="res-row" data-action="openLink" data-url="${esc(r.url)}"><span class="bubble ${cls}">${icon(ic)}</span>
+    <span class="rb"><b>${esc(r.title)}</b><small>${verb} · ${search ? "YouTube search" : esc(hostOf(r.url))}</small></span>${icon("chev")}</button>`;
+}
+function viewLesson(pid, lid) {
+  const plan = planById(pid);
+  if (!plan) return viewLearn();
+  const f = findLesson(plan, lid);
+  if (!f) return viewTrack(pid);
+  const { l, m } = f;
+  const lp = lessonState(plan, lid);
+  const step = ui.lessonStep[lid] || lp.step || "learn";
+  const si = Math.max(0, LESSON_STEPS.findIndex(([k]) => k === step));
+  const ids = `data-pid="${plan.id}" data-lid="${l.id}"`;
+  const stepper = `<div class="stepper">${LESSON_STEPS.map(([k, label], i) => `<button class="${i === si ? "on" : ""} ${i < si ? "past" : ""}" data-action="lessonStep" ${ids} data-step="${k}"><i>${i < si ? icon("check") : i + 1}</i>${label}</button>`).join("")}</div>`;
+  let body = "";
+  if (step === "learn") {
+    body = `${l.objectives.length ? `<div class="card"><div class="eyebrow">${icon("list")} By the end you can</div><ul class="pts">${l.objectives.map((o) => `<li>${safeMdInline(o)}</li>`).join("")}</ul></div>` : ""}
+      <div class="card prose lesson-body">${l.content ? safeMd(l.content) : `<p class="muted">This lesson has no written explanation yet. Ask for one below, or start with the resources.</p>`}
+        <button class="btn sm ai-btn" data-action="aiHelp" data-kind="explain" ${ids}>${icon("sparkle")} ${l.aiNotes ? "Explain it another way" : "Explain it more deeply"}</button></div>
+      ${l.aiNotes ? `<div class="card prose ai-notes"><div class="eyebrow">${icon("sparkle")} Deeper explanation</div>${safeMd(l.aiNotes)}</div>` : ""}
+      ${l.keyPoints.length ? `<div class="card focus-card"><div class="eyebrow">${icon("star")} Key points</div><ul class="pts">${l.keyPoints.map((k) => `<li>${safeMdInline(k)}</li>`).join("")}</ul></div>` : ""}
+      ${l.resources.length ? `<div class="card"><div class="eyebrow">${icon("play")} Go deeper</div>${l.resources.map(planResRow).join("")}</div>` : ""}`;
+  } else if (step === "practice") {
+    const note = state.notes.find((n) => n.topicKey === `plan:${plan.id}:${l.id}`);
+    body = `<div class="card"><div class="eyebrow">${icon("bolt")} Practice</div>
+        <div class="prose">${l.practice ? safeMd(l.practice) : "<p>Explain today's idea in your own words, then apply it to one small example of your own.</p>"}</div>
+        <div class="row stretch"><a class="btn" href="#/focus">${icon("timer")} Focus timer</a><button class="btn" data-action="lessonNote" ${ids}>${icon("note")} ${note ? "Open note" : "Write a note"}</button></div></div>
+      <div class="card"><div class="eyebrow">${icon("mic")} Explain it out loud</div>
+        <p class="small muted">Teaching it back is the quickest way to find the gaps. Record a two-minute explanation.</p>
+        <button class="btn wide" data-action="record" data-title="${esc(l.title)} explanation" data-ltype="lesson" data-lid="${plan.id}:${l.id}">${icon("mic")} Record an explanation</button></div>`;
+  } else if (step === "quiz") {
+    const answers = ui.lessonQuiz[l.id] || {};
+    const answered = Object.keys(answers).length;
+    const right = l.quiz.filter((q, qi) => answers[qi] === q.answer).length;
+    body = `<div class="card"><div class="row between"><div class="eyebrow" style="margin:0">${icon("bulb")} Check your understanding</div>${lp.quiz ? `<span class="tag lav">Best ${lp.quiz.best}/${lp.quiz.total}</span>` : ""}</div>
+      ${l.quiz.length ? l.quiz.map((q, qi) => {
+        const a = answers[qi];
+        const done = a !== undefined;
+        return `<div class="lq"><div class="lq-q"><span class="qn">${qi + 1}</span><div>${safeMdInline(q.q)}</div></div><div class="opts">${q.options.map((o, oi) => {
+          const cls = done ? (oi === q.answer ? "right" : oi === a ? "picked" : "dim") : "";
+          return `<button class="opt ${cls}" data-action="lqPick" ${ids} data-q="${qi}" data-i="${oi}" ${done ? "disabled" : ""}><span class="rd">${done && oi === q.answer ? icon("check") : "ABCDEF"[oi]}</span><span class="tx">${safeMdInline(o)}</span></button>`;
+        }).join("")}</div>
+        ${done ? `<div class="why ${a === q.answer ? "ok" : ""}"><span class="bulb">${icon(a === q.answer ? "check" : "bulb")}</span><div><b>${a === q.answer ? "Right." : "Not quite."}</b> ${safeMdInline(q.explanation || "")}</div></div>` : ""}</div>`;
+      }).join("") : `<p class="muted">This lesson has no questions yet.</p>`}
+      ${answered && answered === l.quiz.length ? `<div class="quiz-score"><b>${right}/${l.quiz.length}</b> correct</div>` : ""}
+      <div class="row stretch">${answered ? `<button class="btn" data-action="lqReset" ${ids}>Try again</button>` : ""}<button class="btn" data-action="aiHelp" data-kind="quiz" ${ids}>${icon("sparkle")} More questions</button></div></div>`;
+  } else {
+    body = `<div class="card"><div class="eyebrow">${icon("star")} How well do you know it now?</div>
+        <div class="conf5">${[1, 2, 3, 4, 5].map((v) => `<button class="${lp.conf === v ? "on" : ""}" data-action="lessonConf" ${ids} data-val="${v}">${v}</button>`).join("")}</div>
+        <div class="row between small muted"><span>Still shaky</span><span>Could teach it</span></div></div>
+      <div class="card"><div class="eyebrow">${icon("layers")} ${plural(l.flashcards.length, "flashcard")}</div>
+        <p class="small muted">${l.flashcards.length ? "They join your review queue when you finish this lesson, and come back just before you'd forget them." : "Add a few flashcards so this lesson comes back for review."}</p>
+        ${l.flashcards.slice(0, 3).map((c) => `<div class="fc-mini"><b>${safeMdInline(c.front)}</b><span>${safeMdInline(c.back)}</span></div>`).join("")}
+        <button class="btn sm" data-action="aiHelp" data-kind="cards" ${ids}>${icon("sparkle")} ${l.flashcards.length ? "More flashcards" : "Make flashcards"}</button></div>
+      <button class="btn ${lp.done ? "" : "primary"} wide big" data-action="lessonDone" ${ids}>${lp.done ? "Mark as not done" : `${icon("check")} Complete lesson`}</button>`;
+  }
+  const nav = `<div class="row stretch lesson-nav">${si > 0 ? `<button class="btn" data-action="lessonStep" ${ids} data-step="${LESSON_STEPS[si - 1][0]}">Back</button>` : ""}${si < LESSON_STEPS.length - 1 ? `<button class="btn dark" data-action="lessonStep" ${ids} data-step="${LESSON_STEPS[si + 1][0]}">Next: ${LESSON_STEPS[si + 1][1]} ${icon("arrow")}</button>` : ""}</div>`;
+  const arrows = `${f.prev ? `<a class="circle" href="#/lesson/${plan.id}/${f.prev.l.id}" aria-label="Previous lesson" style="transform:scaleX(-1)">${icon("chev")}</a>` : ""}${f.next ? `<a class="circle" href="#/lesson/${plan.id}/${f.next.l.id}" aria-label="Next lesson">${icon("chev")}</a>` : ""}`;
+  return `${head({ title: `Lesson ${f.index + 1} of ${f.count}`, back: `#/track/${plan.id}`, right: arrows })}
+    <div class="lesson-title"><div class="eyebrow">${esc(m.title)}</div><h2>${esc(l.title)}</h2>
+      <div class="meta-row"><span>${icon("timer")} ${l.minutes} min</span>${lp.done ? `<span class="tag mint">${icon("check")} Done</span>` : ""}</div></div>
+    ${stepper}${body}${step === "reflect" ? "" : nav}`;
+}
+
+// ----- AI helper for one lesson -----
+function openAiHelper(kind, pid, lid) {
+  const plan = planById(pid);
+  const f = plan && findLesson(plan, lid);
+  if (!f) return;
+  const prompt = kind === "explain" ? lessonExplainPrompt(plan, f.l) : kind === "quiz" ? lessonQuizPrompt(plan, f.l) : lessonCardsPrompt(plan, f.l);
+  ui.helper = { kind, pid, lid, prompt };
+  const ai = currentAi();
+  const what = { explain: "a deeper explanation", quiz: "5 more quiz questions", cards: "6 more flashcards" }[kind];
+  openSheet(`<h3 class="sheet-title">${icon("sparkle")} Get ${what}</h3>
+    ${ai.ready ? `<button class="btn primary wide" data-action="helperRun">Ask ${esc(ai.name)}</button><div class="or"><span>or use any AI app</span></div>` : `<p class="small muted" style="margin-top:0">Copy the prompt into any AI chat, then paste its reply here.</p>`}
+    <div class="row stretch"><button class="btn" data-action="helperCopy">${icon("copy")} Copy prompt</button><button class="btn" data-action="helperShare">${icon("share")} Send to app</button></div>
+    <label class="field" style="margin-top:12px"><span>The AI's reply</span><textarea id="helperText" rows="5" spellcheck="false" placeholder="Paste the whole reply here"></textarea></label>
+    <button class="btn dark wide" data-action="helperSave">Add to this lesson</button>`);
+}
+async function applyHelper(text) {
+  const h = ui.helper;
+  const plan = planById(h.pid);
+  const f = plan && findLesson(plan, h.lid);
+  if (!f) return;
+  if (h.kind === "explain") {
+    const t = String(text || "").trim();
+    if (!t) throw new Error("Paste the AI's reply first.");
+    f.l.aiNotes = t.slice(0, 20000);
+  } else {
+    const key = h.kind === "quiz" ? "quiz" : "flashcards";
+    const r = parseExtras(String(text || ""), key);
+    if (r.errors.length) throw new Error(r.errors[0]);
+    f.l[key] = [...f.l[key], ...r.items].slice(0, 40);
+  }
+  await savePlan(plan);
+  closeSheet();
+  toast(h.kind === "explain" ? "Added to the lesson" : `Added ${h.kind === "quiz" ? "questions" : "flashcards"}`);
+  render();
+}
+
+// ----- flashcard review -----
+function viewReview() {
+  if (!ui.review) ui.review = { queue: shuffle(dueCards(state.plans), Math.random), i: 0, flipped: false, right: 0 };
+  const r = ui.review;
+  const top = head({ title: "Review", back: "#/learn", right: r.queue.length && r.i < r.queue.length ? `<span class="tag lav">${r.i + 1} / ${r.queue.length}</span>` : "" });
+  if (!r.queue.length) return `${top}<div class="empty">${scene("quiz")}<h3>Nothing to review right now</h3>
+    <p>Finish lessons to add their flashcards. Each card comes back after 1, 2, 4, 8, 16 and 32 days as you keep remembering it.</p>
+    <p class="small">${plural(masteredCount(state.plans), "card")} mastered so far.</p></div>`;
+  if (r.i >= r.queue.length) return `${top}<div class="empty"><div class="art" style="width:180px;margin:0 auto">${mascot("cheer", true)}</div>
+    <h3>Review done</h3><p>You remembered ${r.right} of ${r.queue.length}. The ones you missed come back tomorrow.</p>
+    <a class="btn dark" href="#/today">Back to Home</a></div>`;
+  const c = r.queue[r.i];
+  return `${top}${bar((r.i / r.queue.length) * 100)}
+    <div class="card flash ${r.flipped ? "flipped" : ""}" data-action="flip">
+      <div class="eyebrow">${esc(c.planTitle)} · ${esc(c.lessonTitle)}</div>
+      <div class="front">${safeMdInline(c.front)}</div>
+      ${r.flipped ? `<div class="back">${safeMdInline(c.back)}</div>` : `<div class="hint small muted">Think of the answer, then tap</div>`}
+    </div>
+    ${r.flipped ? `<div class="row stretch"><button class="btn" data-action="grade" data-val="0">${icon("x")} Forgot</button><button class="btn primary" data-action="grade" data-val="1">${icon("check")} Remembered</button></div>`
+      : `<button class="btn dark wide" data-action="flip">Show answer</button>`}`;
+}
+
+// ----- AI settings -----
+function modelChips(sel, model) {
+  return (ui.aiModelList[sel] || []).slice(0, 16).map((id) => `<button class="chip ${id === model ? "on" : ""}" data-action="aiModelPick" data-val="${esc(id)}">${esc(id)}</button>`).join("");
+}
+function viewAiSettings() {
+  const sel = ui.aiProvider || state.settings.aiProvider || "gemini";
+  const p = PROVIDERS[sel];
+  const model = (state.settings.aiModels || {})[sel] || "";
+  const saved = aiKeys[sel];
+  const inUse = state.settings.aiProvider === sel;
+  const status = (k) => (state.settings.aiProvider === k && currentAi().ready ? "In use" : aiKeys[k] || (k === "custom" && state.settings.aiBaseUrl) ? "Saved" : "Not set");
+  return `${head({ title: "AI assistant", back: "#/settings" })}
+    <div class="card intro-card"><div class="eyebrow">${icon("sparkle")} Bring your own AI</div>
+      <p class="small" style="margin:0">Add an API key to make plans, deeper explanations, quiz questions and flashcards in one tap. Without a key, every AI feature still works by copy and paste with any AI chat app.</p></div>
+    <div class="prov-grid">${Object.entries(PROVIDERS).map(([k, v]) => `<button class="prov ${k === sel ? "on" : ""}" data-action="aiPick" data-val="${k}"><b>${esc(v.short)}</b><small class="${status(k) === "Not set" ? "" : "set"}">${status(k)}</small></button>`).join("")}</div>
+    <div class="card form">
+      <h3>${esc(p.name)}</h3><p class="small muted">${esc(p.note)}</p>
+      ${p.keyUrl ? `<button class="link-btn" data-action="openLink" data-url="${esc(p.keyUrl)}">${icon("key")} Get a ${esc(p.short)} key ${icon("chev")}</button>` : ""}
+      ${p.needsBaseUrl ? `<label class="field"><span>Base URL</span><input id="aiBase" inputmode="url" autocapitalize="off" spellcheck="false" placeholder="https://api.groq.com/openai/v1" value="${esc(state.settings.aiBaseUrl || "")}"></label>` : ""}
+      <label class="field"><span>API key</span><input id="aiKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${saved ? `Saved: ${esc(saved)}` : esc(p.keyHint)}"></label>
+      <label class="field"><span>Model</span><input id="aiModel" list="aiModelList" autocapitalize="off" spellcheck="false" placeholder="${esc(p.defaultModel || "model id")}" value="${esc(model)}"><datalist id="aiModelList">${(ui.aiModelList[sel] || []).map((id) => `<option value="${esc(id)}">`).join("")}</datalist></label>
+      <div class="chips wrap" id="modelChips">${modelChips(sel, model)}</div>
+      <div class="row stretch"><button class="btn" data-action="aiLoadModels">Load models</button><button class="btn" data-action="aiTest">Test</button></div>
+      <button class="btn primary wide" data-action="aiSave" style="margin-top:10px">${inUse ? "Save" : `Save and use ${esc(p.short)}`}</button>
+      ${saved ? `<button class="btn wide ghost danger" data-action="aiRemove" style="margin-top:8px">Remove saved key</button>` : ""}
+    </div>
+    <div class="card"><div class="eyebrow">${icon("key")} Your key stays on this phone</div>
+      <p class="small" style="margin:0">It's encrypted with the Android Keystore and never added to backups. Requests go straight from your phone to ${esc(p.short)}, and the provider bills usage to your key.</p></div>
+    <div class="card"><div class="eyebrow">${icon("bulb")} Paying for ChatGPT, Gemini or Claude already?</div>
+      <p class="small" style="margin:0">Chat subscriptions can't be connected to other apps; only API keys can. The copy-and-paste prompt works with your subscription instead, at no extra cost.</p></div>`;
+}
+async function aiFormConfig() {
+  const sel = ui.aiProvider || state.settings.aiProvider || "gemini";
+  const typed = $("#aiKey")?.value.trim();
+  return {
+    provider: sel,
+    apiKey: typed || (await getKey(sel)),
+    model: $("#aiModel")?.value.trim() || PROVIDERS[sel].defaultModel,
+    baseUrl: $("#aiBase") ? $("#aiBase").value.trim() : state.settings.aiBaseUrl || "",
+  };
+}
+async function withBusyButton(el, label, fn) {
+  const html = el.innerHTML;
+  el.disabled = true;
+  el.textContent = label;
+  try { return await fn(); } finally { if (el.isConnected) { el.disabled = false; el.innerHTML = html; } }
+}
+
+const planActions = {
+  // new plan
+  npSet(el) {
+    const v = el.dataset.val;
+    ui.newPlan[el.dataset.field] = /^\d+$/.test(v) ? Number(v) : v;
+    el.parentElement.querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === el));
+    const pre = $("#npPrompt");
+    if (pre) pre.textContent = npPrompt();
+    const cnt = $("#npCount");
+    if (cnt) cnt.textContent = npCountText();
+  },
+  async npCopy() {
+    if (!ui.newPlan.topic.trim()) return toast("Enter a topic first");
+    toast((await copyText(npPrompt())) ? "Prompt copied. Paste it into any AI chat." : "Couldn't copy. Open “See the prompt” and copy it by hand.");
+  },
+  npShare() {
+    if (!ui.newPlan.topic.trim()) return toast("Enter a topic first");
+    return shareText(npPrompt(), `Learning plan: ${ui.newPlan.topic}`);
+  },
+  async npGenerate() {
+    const f = ui.newPlan;
+    if (!f.topic.trim()) return toast("Enter a topic first");
+    try {
+      const text = await runAi(`Writing your ${f.topic.trim()} plan…`, {
+        system: "You design structured self-study courses and reply only with valid JSON.",
+        prompt: npPrompt(),
+        json: true,
+        maxTokens: 48000,
+      });
+      if (text === null) return;
+      ui.importText = text;
+      ui.importResult = parsePlanText(text);
+      ui.importSource = `ai:${state.settings.aiProvider}`;
+      if (location.hash === "#/import") render(); else location.hash = "#/import";
+    } catch (e) { toast(e.message || String(e)); }
+  },
+  aiCancel() { aiBusy = null; closeSheet(); toast("Cancelled"); },
+  // import
+  importCheck() {
+    const text = $("#importText")?.value || "";
+    ui.importText = text;
+    ui.importResult = parsePlanText(text);
+    ui.importSource ||= "paste";
+    render();
+    if (!ui.importResult.plan) $("#importErrors")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  },
+  importEdit() { ui.importResult = null; render(); },
+  importFile() { $("#planFile")?.click(); },
+  async pasteClip() {
+    try {
+      const t = await navigator.clipboard.readText();
+      if (!t) throw new Error("empty");
+      $("#importText").value = t;
+      ui.importText = t;
+    } catch { toast("Long-press the box and choose Paste"); $("#importText")?.focus(); }
+  },
+  async copyFix() {
+    const errs = ui.importResult?.errors || [];
+    const msg = `Your JSON had these problems:\n${errs.map((e) => `- ${e}`).join("\n")}\nPlease send the complete corrected JSON object only, in the same format, with no other text.`;
+    toast((await copyText(msg)) ? "Copied. Paste it into the same AI chat." : "Couldn't copy");
+  },
+  async importSave() {
+    const r = ui.importResult;
+    if (!r?.plan) return;
+    const now = new Date().toISOString();
+    const plan = { ...r.plan, id: uid(), source: ui.importSource || "paste", createdAt: now, updatedAt: now, progress: freshPlanProgress() };
+    await db.put("plans", plan);
+    state.plans.push(plan);
+    if ($("#makeActive")?.checked) { state.settings.activeTrack = plan.id; await saveSettings(); }
+    ui.importResult = null;
+    ui.importText = "";
+    ui.importSource = null;
+    cheer();
+    toast("Plan added");
+    location.hash = `#/track/${plan.id}`;
+  },
+  // plan
+  async setActive(el) {
+    state.settings.activeTrack = el.dataset.id;
+    await saveSettings();
+    tap();
+    toast(el.dataset.id === "roadmap" ? "Home shows the roadmap" : "Home shows this plan");
+    render();
+  },
+  async planStep(el) {
+    const plan = planById(el.dataset.id);
+    plan.progress ||= freshPlanProgress();
+    plan.progress.projects ||= {};
+    const st = (plan.progress.projects[el.dataset.key] ||= []);
+    const i = Number(el.dataset.i);
+    st[i] = !st[i];
+    if (st[i]) markActive();
+    await savePlan(plan);
+    await saveProgress();
+    tap();
+    render();
+  },
+  planMenu(el) {
+    const p = planById(el.dataset.id);
+    openSheet(`<h3 class="sheet-title">${esc(p.title)}</h3><div class="stack">
+      <button class="btn wide" data-action="planExport" data-id="${p.id}">${icon("share")} Share plan file</button>
+      ${state.settings.activeTrack === p.id ? `<button class="btn wide" data-action="setActive" data-id="roadmap">Show the roadmap on Home</button>` : ""}
+      <button class="btn wide" data-action="planReset" data-id="${p.id}">Reset progress</button>
+      <button class="btn wide ghost danger" data-action="planDelete" data-id="${p.id}">${icon("trash")} Delete plan</button>
+      <button class="btn wide ghost" data-action="closeSheet">Cancel</button></div>`);
+  },
+  async planExport(el) {
+    const p = planById(el.dataset.id);
+    const slug = p.title.replace(/[^A-Za-z0-9 _-]/g, "").trim().replace(/\s+/g, "-").toLowerCase().slice(0, 50) || "plan";
+    try { await shareFile(`${slug}.learnplan.json`, JSON.stringify(exportablePlan(p), null, 2), p.title); } catch (e) {
+      if (!String(e.message || e).toLowerCase().includes("cancel")) toast("Couldn't share: " + (e.message || e));
+    }
+  },
+  async planReset(el) {
+    if (!confirm("Reset progress on this plan? Lessons, quiz scores and flashcard history start again.")) return;
+    const p = planById(el.dataset.id);
+    p.progress = freshPlanProgress();
+    await savePlan(p);
+    closeSheet();
+    render();
+  },
+  async planDelete(el) {
+    const p = planById(el.dataset.id);
+    if (!confirm(`Delete “${p.title}” and its progress? This can't be undone.`)) return;
+    await db.remove("plans", p.id);
+    state.plans = state.plans.filter((x) => x.id !== p.id);
+    if (state.settings.activeTrack === p.id) { state.settings.activeTrack = "roadmap"; await saveSettings(); }
+    closeSheet();
+    location.hash = "#/learn";
+  },
+  // lesson
+  async lessonStep(el) {
+    const plan = planById(el.dataset.pid);
+    ui.lessonStep[el.dataset.lid] = el.dataset.step;
+    lessonProgress(plan, el.dataset.lid).step = el.dataset.step;
+    savePlan(plan);
+    render();
+    window.scrollTo(0, 0);
+  },
+  async lqPick(el) {
+    const plan = planById(el.dataset.pid);
+    const { l } = findLesson(plan, el.dataset.lid);
+    const answers = (ui.lessonQuiz[l.id] ||= {});
+    answers[Number(el.dataset.q)] = Number(el.dataset.i);
+    tap();
+    if (Object.keys(answers).length === l.quiz.length) {
+      const right = l.quiz.filter((q, qi) => answers[qi] === q.answer).length;
+      const lp = lessonProgress(plan, l.id);
+      const first = !lp.quiz;
+      if (first) plan.progress.quizCorrect = (plan.progress.quizCorrect || 0) + right;
+      lp.quiz = { score: right, total: l.quiz.length, best: Math.max(right, lp.quiz?.best || 0) };
+      markActive();
+      await savePlan(plan);
+      await saveProgress();
+      if (right === l.quiz.length) cheer();
+      toast(`${right}/${l.quiz.length} correct${first && right ? ` · +${right * XP.quizCorrect} XP` : ""}`);
+    }
+    render();
+  },
+  lqReset(el) { ui.lessonQuiz[el.dataset.lid] = {}; render(); },
+  async lessonConf(el) {
+    const plan = planById(el.dataset.pid);
+    lessonProgress(plan, el.dataset.lid).conf = Number(el.dataset.val);
+    await savePlan(plan);
+    tap();
+    render();
+  },
+  async lessonDone(el) {
+    const plan = planById(el.dataset.pid);
+    const f = findLesson(plan, el.dataset.lid);
+    const lp = lessonProgress(plan, f.l.id);
+    if (lp.done) {
+      lp.done = false;
+      await savePlan(plan);
+      return render();
+    }
+    lp.done = true;
+    lp.doneAt = new Date().toISOString();
+    markActive();
+    addStudySeconds(f.l.minutes * 60);
+    await savePlan(plan);
+    await saveProgress();
+    cheer();
+    const c = planCounts(plan);
+    if (c.done === c.total) { toast("Plan complete! 🎉"); location.hash = `#/track/${plan.id}`; return; }
+    const moduleDone = f.m.lessons.every((l) => lessonDone(plan, l.id));
+    toast(moduleDone ? `Module complete · +${XP.lesson} XP` : `Lesson complete · +${XP.lesson} XP`);
+    const nx = nextLesson(plan);
+    location.hash = nx ? `#/lesson/${plan.id}/${nx.l.id}` : `#/track/${plan.id}`;
+  },
+  lessonNote(el) {
+    const plan = planById(el.dataset.pid);
+    const { l } = findLesson(plan, el.dataset.lid);
+    const key = `plan:${plan.id}:${l.id}`;
+    const existing = state.notes.find((n) => n.topicKey === key);
+    if (existing) { location.hash = `#/note/${existing.id}`; return; }
+    const body = `In my own words:\n\n\nKey points:\n${l.keyPoints.map((k) => `- ${plain(k)}: `).join("\n")}\n\nStill unclear:\n`;
+    newNote(null, body, `${plan.title}: ${l.title}`.slice(0, 90), key);
+  },
+  aiHelp(el) { openAiHelper(el.dataset.kind, el.dataset.pid, el.dataset.lid); },
+  async helperCopy() { toast((await copyText(ui.helper.prompt)) ? "Prompt copied. Paste it into any AI chat." : "Couldn't copy"); },
+  helperShare() { return shareText(ui.helper.prompt, "Study helper"); },
+  async helperSave() {
+    try { await applyHelper($("#helperText")?.value || ""); } catch (e) { toast(e.message); }
+  },
+  async helperRun() {
+    const h = ui.helper;
+    try {
+      const text = await runAi("Asking your AI…", { prompt: h.prompt, json: h.kind !== "explain", maxTokens: 8000 });
+      if (text === null) return;
+      ui.helper = h;
+      await applyHelper(text);
+    } catch (e) { toast(e.message || String(e)); }
+  },
+  // review
+  flip() { if (ui.review) { ui.review.flipped = true; tap(); render(); } },
+  async grade(el) {
+    const r = ui.review;
+    const c = r.queue[r.i];
+    const plan = planById(c.planId);
+    const ok = el.dataset.val === "1";
+    if (plan) { grade(plan, c.cardId, ok); await savePlan(plan); }
+    markActive();
+    await saveProgress();
+    r.right += ok ? 1 : 0;
+    r.i++;
+    r.flipped = false;
+    tap();
+    render();
+    if (r.i >= r.queue.length) cheer();
+  },
+  // settings
+  async theme(el) { state.settings.theme = el.dataset.val; await saveSettings(); applyTheme(); render(); },
+  async goal(el) { state.settings.dailyGoal = Number(el.dataset.val); await saveSettings(); render(); },
+  aiPick(el) { ui.aiProvider = el.dataset.val; render(); },
+  aiModelPick(el) {
+    const input = $("#aiModel");
+    if (input) input.value = el.dataset.val;
+    document.querySelectorAll("#modelChips .chip").forEach((b) => b.classList.toggle("on", b === el));
+  },
+  async aiLoadModels(el) {
+    const cfg = await aiFormConfig();
+    await withBusyButton(el, "Loading…", async () => {
+      try {
+        const list = (await listModels(cfg)).sort((a, b) => b.localeCompare(a));
+        ui.aiModelList[cfg.provider] = list;
+        const dl = $("#aiModelList");
+        if (dl) dl.innerHTML = list.map((id) => `<option value="${esc(id)}">`).join("");
+        const ch = $("#modelChips");
+        if (ch) ch.innerHTML = modelChips(cfg.provider, $("#aiModel")?.value.trim());
+        toast(list.length ? `${plural(list.length, "model")} found` : "No models found");
+      } catch (e) { toast(e.message || String(e)); }
+    });
+  },
+  async aiTest(el) {
+    const cfg = await aiFormConfig();
+    await withBusyButton(el, "Testing…", async () => {
+      try { const reply = await testConnection(cfg); toast(`Connected. ${PROVIDERS[cfg.provider].short} replied: “${reply}”`); } catch (e) { toast(e.message || String(e)); }
+    });
+  },
+  async aiSave() {
+    const sel = ui.aiProvider || state.settings.aiProvider || "gemini";
+    const key = $("#aiKey")?.value.trim();
+    try {
+      if (key) { await setKey(sel, key); aiKeys[sel] = maskKey(key); }
+      state.settings.aiModels = { ...(state.settings.aiModels || {}), [sel]: $("#aiModel")?.value.trim() || "" };
+      if ($("#aiBase")) state.settings.aiBaseUrl = $("#aiBase").value.trim();
+      if (!aiKeys[sel] && !(sel === "custom" && state.settings.aiBaseUrl)) return toast("Paste your API key first");
+      state.settings.aiProvider = sel;
+      await saveSettings();
+      toast(`${PROVIDERS[sel].short} is ready`);
+      render();
+    } catch (e) { toast("Couldn't save the key: " + (e.message || e)); }
+  },
+  async aiRemove() {
+    const sel = ui.aiProvider || state.settings.aiProvider;
+    if (!confirm(`Remove the saved ${PROVIDERS[sel].short} key from this phone?`)) return;
+    await removeKey(sel);
+    delete aiKeys[sel];
+    toast("Key removed");
+    render();
+  },
+};
 
 // ---------- sheets ----------
 function openSheet(html) {
@@ -822,6 +1644,7 @@ function openSheet(html) {
   $("#sheet").hidden = false;
 }
 function closeSheet() {
+  aiBusy = null;
   if (recorder.isRecording && recContext) recorder.cancel();
   clearInterval(recTimer);
   recContext = null;
@@ -986,11 +1809,20 @@ const actions = {
     const v = $("#startInput").value;
     if (!v) return toast("Pick a date first");
     state.settings.startDate = v;
+    state.settings.onboarded = true;
     const name = $("#nameInput")?.value.trim();
     if (name) state.settings.name = name;
     await saveSettings();
     toast("Schedule saved");
     location.hash = "#/today";
+    render();
+  },
+  async onboardOwn() {
+    const name = $("#nameInput")?.value.trim();
+    if (name) state.settings.name = name;
+    state.settings.onboarded = true;
+    await saveSettings();
+    location.hash = "#/new-plan";
     render();
   },
   planFilter(el) { ui.planFilter = el.dataset.val; render(); },
@@ -1017,7 +1849,7 @@ const actions = {
   async openLink(el) {
     const url = el.dataset.url;
     try {
-      if (native()) await Browser.open({ url, toolbarColor: "#F7F0E2" });
+      if (native()) await Browser.open({ url, toolbarColor: document.documentElement.dataset.theme === "dark" ? "#0E0E16" : "#FFFFFF" });
       else window.open(url, "_blank", "noopener");
     } catch (e) { toast("Couldn't open link: " + (e.message || e)); }
   },
@@ -1088,7 +1920,7 @@ const actions = {
       const info = await exportBackup();
       state.settings.lastBackup = new Date().toISOString();
       await saveSettings();
-      toast(`Backup ready: ${info.notes} notes, ${info.recordings} recordings`);
+      toast(`Backup ready: ${plural(info.plans, "plan")}, ${plural(info.notes, "note")}, ${plural(info.recordings, "recording")}`);
       render();
     } catch (e) {
       if (!String(e.message || e).toLowerCase().includes("cancel")) toast("Backup failed: " + (e.message || e));
@@ -1129,11 +1961,15 @@ const actions = {
     if (focus.running) {
       focus.remaining = focusLeft();
       focus.running = false;
+      addStudySeconds((focus.segStart || 0) - focus.remaining);
+      focus.segStart = 0;
+      saveProgress();
       releaseWake();
       if (native()) LocalNotifications.cancel({ notifications: [{ id: FOCUS_NOTIFY_ID }] }).catch(() => {});
     } else {
       if (focus.finished || focus.remaining <= 0) { focus.remaining = focus.minutes * 60; focus.finished = false; }
       focus.endsAt = Date.now() + focus.remaining * 1000;
+      focus.segStart = focus.remaining;
       focus.running = true;
       requestWake();
       if (native()) {
@@ -1147,6 +1983,7 @@ const actions = {
     render();
   },
   focusReset() {
+    if (focus.running) { addStudySeconds((focus.segStart || 0) - focusLeft()); saveProgress(); }
     focus = { minutes: focus.minutes, endsAt: 0, remaining: focus.minutes * 60, running: false, finished: false };
     releaseWake();
     if (native()) LocalNotifications.cancel({ notifications: [{ id: FOCUS_NOTIFY_ID }] }).catch(() => {});
@@ -1182,10 +2019,17 @@ const actions = {
   drillNext() { drill = null; location.hash === "#/drill" ? render() : (location.hash = "#/drill"); },
   back(el) { if (el.dataset.href) location.hash = el.dataset.href; },
 };
+Object.assign(actions, planActions);
 
 document.addEventListener("click", (e) => {
-  const el = e.target.closest("[data-action]");
   if (e.target === $("#sheet")) return closeSheet();
+  // Web links open in the in-app browser so the app itself never navigates away.
+  const link = e.target.closest("a[href]");
+  if (link && /^https?:/i.test(link.getAttribute("href"))) {
+    e.preventDefault();
+    return actions.openLink({ dataset: { url: link.href } });
+  }
+  const el = e.target.closest("[data-action]");
   if (!el || el.disabled) return;
   const fn = actions[el.dataset.action];
   if (!fn) return;
@@ -1205,6 +2049,16 @@ document.addEventListener("change", async (e) => {
       render();
     } catch (err) { toast("Restore failed: " + err.message); }
     el.value = "";
+    return;
+  }
+  if (el.id === "planFile" && el.files?.[0]) {
+    const file = el.files[0];
+    el.value = "";
+    if (file.size > 5 * 1024 * 1024) return toast("That file is too big for a plan (over 5 MB).");
+    ui.importText = await file.text();
+    ui.importResult = parsePlanText(ui.importText);
+    ui.importSource = "file";
+    render();
     return;
   }
   const kind = el.dataset.change;
@@ -1237,6 +2091,13 @@ document.addEventListener("input", (e) => {
     const s = $("#saved");
     if (s) s.textContent = "Saving…";
     saveTimer = setTimeout(async () => { await db.put(kind === "note" ? "notes" : "projects", item); const t = $("#saved"); if (t) t.textContent = "Saved"; }, SAVE_DELAY_MS);
+  } else if (kind === "np") {
+    const f = el.dataset.field;
+    ui.newPlan[f] = el.type === "number" ? Math.min(Number(el.max) || 99, Math.max(Number(el.min) || 1, Number(el.value) || 1)) : el.value;
+    const pre = $("#npPrompt");
+    if (pre) pre.textContent = npPrompt();
+    const cnt = $("#npCount");
+    if (cnt) cnt.textContent = npCountText();
   } else if (kind === "setting") {
     state.settings[el.dataset.field] = el.value;
     clearTimeout(saveTimer);
@@ -1247,6 +2108,7 @@ document.addEventListener("input", (e) => {
 window.addEventListener("hashchange", () => {
   if (!$("#sheet").hidden) closeSheet();
   if (!location.hash.startsWith("#/quiz")) { clearInterval(quizTimer); if (quiz?.finished) quiz = null; }
+  if (location.hash !== "#/review") ui.review = null;
   if (!location.hash.startsWith("#/drill") && drill) {
     if (drill.phase === "recording") { recorder.cancel(); clearInterval(drillTimer); }
     drill = null;
@@ -1257,8 +2119,19 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && focus.running) { requestWake(); updateFocus(); }
 });
 
+const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+function applyTheme() {
+  const t = state.settings.theme || "system";
+  const dark = t === "dark" || (t === "system" && !!darkQuery?.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0B0B12" : "#F7F7FB");
+}
+darkQuery?.addEventListener?.("change", applyTheme);
+
 (async function init() {
   try { if (navigator.storage?.persist) navigator.storage.persist(); } catch {}
   await load();
+  applyTheme();
   render();
+  loadAiKeys().then(() => { if (/^#\/(settings|new-plan|lesson)/.test(location.hash)) render(); });
 })();

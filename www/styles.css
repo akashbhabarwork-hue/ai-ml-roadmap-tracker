@@ -806,3 +806,63 @@ body.overlay-open { overflow: hidden; }
 .sync-line.err { background: var(--rose); color: var(--rose-ink); }
 .sync-warn { display: flex; gap: 10px; align-items: flex-start; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; background: var(--amber); color: var(--amber-ink); font-size: 14px; line-height: 1.4; }
 .sync-warn .ic { width: 18px; height: 18px; margin-top: 1px; }
+
+/* ===== 2.1: UI review, pass 2 ===== */
+/* contrast: muted text on soft panels now passes 4.5:1, and white on indigo passes in dark mode */
+:root:not([data-theme="dark"]) { --muted: #646980; }
+[data-theme="dark"] .btn.dark, [data-theme="dark"] .chip.on, [data-theme="dark"] .toast, [data-theme="dark"] .pbtn,
+[data-theme="dark"] .rubric .seg button.on, [data-theme="dark"] .qdays i.on, [data-theme="dark"] .tick.on { background-color: #5558e8; border-color: #5558e8; }
+[data-theme="dark"] .tabbar a.active, [data-theme="dark"] .hero .tag, [data-theme="dark"] .qdays i, [data-theme="dark"] .why .bulb { color: var(--lav-ink); }
+[data-theme="dark"] .day.done .topic { text-decoration-color: rgba(255,255,255,.3); }
+/* library tiles had light-only colours */
+[data-theme="dark"] .lic.c1 { background: rgba(129,140,248,.16); color: #a5b4fc; }
+[data-theme="dark"] .lic.c2 { background: rgba(16,185,129,.14); color: #34d399; }
+[data-theme="dark"] .lic.c3 { background: rgba(249,115,22,.15); color: #fdba74; }
+[data-theme="dark"] .lic.c4 { background: rgba(236,72,153,.15); color: #f9a8d4; }
+[data-theme="dark"] .lic.c5 { background: rgba(59,130,246,.15); color: #93c5fd; }
+.empty h3 { color: var(--ink); }
+
+/* touch targets: small round buttons keep their look but get a 44px tap area */
+.circle.sm, .rec-menu button, .tick { position: relative; }
+.circle.sm::after, .rec-menu button::after, button.tick.sm::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; }
+.rec-menu button::after { inset: -5px; }
+.rec-menu button { width: 40px; height: 40px; }
+.rec-menu { gap: 4px; }
+.conf button { height: 44px; }
+.rubric .seg button { width: 44px; height: 44px; }
+.chips.wrap .chip { min-height: 40px; height: auto; }
+
+/* long titles and words never push the page sideways */
+.head h1, .big-title, .card h2, .card h3, .hero h2, .note-card .nt, .week-card .wt, .lib .lt b, .day .db .topic { overflow-wrap: anywhere; }
+.head h1 { font-size: clamp(25px, 7.4vw, 32px); }
+.quiz .question-text { font-size: clamp(21px, 6.4vw, 27px); }
+@media (max-width: 360px) {
+  main { padding-left: 14px; padding-right: 14px; }
+  .chips { margin: 0 -14px 6px; padding-left: 14px; }
+  .card { padding: 16px; }
+  .progress-card { grid-template-columns: 96px 1fr; gap: 12px; }
+  .ring { width: 96px; height: 96px; }
+  .quick { gap: 8px; }
+  .qa { font-size: 13px; }
+  .focus-ring { width: 220px; height: 220px; }
+  .stat .sv { font-size: 24px; }
+}
+
+/* full-height screens follow the visible area, not the tallest one */
+.onboard { min-height: calc(100svh - 40px); }
+.sheet-panel { max-height: calc(92dvh - var(--kb, 0px)); overscroll-behavior: contain; }
+
+/* keyboard: lift sheets above it and hide the tab bar while typing */
+.sheet { padding-bottom: var(--kb, 0px); transition: padding-bottom .15s; }
+body.kb-open .tabbar { display: none; }
+body.kb-open main { padding-bottom: calc(24px + var(--kb, 0px)); }
+
+/* first paint while data loads */
+.boot { display: flex; gap: 8px; justify-content: center; align-items: center; height: 70vh; }
+.boot span { width: 10px; height: 10px; border-radius: 50%; background: var(--honey); animation: boot 1s infinite ease-in-out; }
+.boot span:nth-child(2) { animation-delay: .15s; } .boot span:nth-child(3) { animation-delay: .3s; }
+@keyframes boot { 50% { transform: translateY(-8px); opacity: .5; } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

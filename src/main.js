@@ -809,7 +809,7 @@ function viewAudio() {
   const recs = state.recordings.filter((r) => ui.audioFilter === "all" || kindOf(r) === ui.audioFilter).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const total = state.recordings.reduce((a, r) => a + (r.duration || 0), 0);
   return `${head({ title: "Recordings", back: "#/library" })}
-    <div class="hero-wrap"><div class="card hero"><div class="hero-art"><span class="tag">${state.recordings.length} clips · ${fmtDur(total)}</span>${scene("mic")}</div>
+    <div class="hero-wrap"><div class="card hero"><div class="hero-art"><span class="tag">${plural(state.recordings.length, "clip")} · ${fmtDur(total)}</span>${scene("mic")}</div>
       <div class="hero-body"><button class="play" data-action="record" data-title="Practice recording" data-ltype="general" data-lid="" data-week="${currentWeek()}" aria-label="New recording">${icon("mic")}</button>
       <h2>Practice out loud</h2><p>Project walkthroughs, interview answers and Friday drills.</p>
       <a class="btn sm" href="#/drill" style="margin-top:12px">${icon("bolt")} Quick mock drill</a></div></div></div>
@@ -2596,6 +2596,27 @@ window.addEventListener("hashchange", () => {
   }
   render();
 });
+// Keep the field being typed in above the on-screen keyboard. With edge-to-edge
+// on Android 15 the page doesn't always shrink, so we lift sheets and scroll ourselves.
+const vv = window.visualViewport;
+const typingField = (el) => el?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), textarea, select, [contenteditable]");
+function keepFieldVisible() {
+  const el = document.activeElement;
+  if (!typingField(el)) return;
+  const bottom = vv ? vv.height + vv.offsetTop : innerHeight;
+  const r = el.getBoundingClientRect();
+  if (r.bottom > bottom - 16 || r.top < 8) el.scrollIntoView({ block: r.height > bottom / 2 ? "start" : "center", behavior: "smooth" });
+}
+function onViewport() {
+  const kb = vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
+  document.documentElement.style.setProperty("--kb", `${kb}px`);
+  document.body.classList.toggle("kb-open", kb > 80 || (vv && vv.height < screen.height * 0.6 && typingField(document.activeElement)));
+  keepFieldVisible();
+}
+vv?.addEventListener("resize", onViewport);
+document.addEventListener("focusin", (e) => { if (typingField(e.target)) setTimeout(onViewport, 320); });
+document.addEventListener("focusout", () => setTimeout(onViewport, 120));
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && focus.running) { requestWake(); updateFocus(); }
   if (!syncInfo.connected || !driveAvailable()) return;

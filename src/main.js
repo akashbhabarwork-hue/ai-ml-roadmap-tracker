@@ -18,6 +18,8 @@ import { LEVELS, buildPlanPrompt, parsePlanText, parseExtras, planStats, exporta
 import { dueCards, grade, masteredCount } from "./srs.js";
 import { safeMd, safeMdInline } from "./md.js";
 import { scene, mascot, phaseScene } from "./illustrations.js";
+import { processImage, rotateImage, makeThumb, sketchPad } from "./pages.js";
+import { driveAvailable, syncNow, syncInteractive, connectDrive, disconnectDrive, syncState, syncStatus, onSyncStatus } from "./drive.js";
 import { burst } from "./confetti.js";
 
 // ---------- config ----------
@@ -45,7 +47,7 @@ const QUIZ_SIZE = 5;
 const QUIZ_SECONDS = 300;
 const DRILL_SECONDS = 120;
 const FOCUS_LENGTHS = [25, 40, 60];
-const XP = { item: 10, project: 25, quizCorrect: 15, recording: 5, note: 3, lesson: 10, review: 2 };
+const XP = { item: 10, project: 25, quizCorrect: 15, recording: 5, note: 3, page: 3, lesson: 10, review: 2 };
 const REMINDER_ID = 101;
 const FOCUS_NOTIFY_ID = 202;
 const WEEKS = roadmap.weeks;
@@ -54,7 +56,7 @@ const TOPIC_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const RES_KINDS = { doc: ["book", "Read", "b2"], video: ["play", "Watch", "b1"], practice: ["bolt", "Practise", "b3"] };
 
 // ---------- state ----------
-const state = { settings: {}, progress: {}, notes: [], projects: [], recordings: [], plans: [] };
+const state = { settings: {}, progress: {}, notes: [], projects: [], recordings: [], plans: [], pages: [] };
 const ui = {
   planFilter: "all", notesQuery: "", notesWeek: "all", projFilter: "all", audioFilter: "all",
   newPlan: { topic: "", goal: "", level: "beginner", weeks: 4, daysPerWeek: 5, minutesPerDay: 40, detail: "standard", style: "balanced", background: "" },
@@ -139,19 +141,22 @@ async function load() {
   state.projects = await db.getAll("projects");
   state.recordings = await db.getAll("recordings");
   state.plans = await db.getAll("plans");
+  state.pages = await db.getAll("pages");
+  pageUrls.forEach((h) => URL.revokeObjectURL(h.url));
+  pageUrls.clear();
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   if (!state.settings.seeded) {
     for (const w of WEEKS) {
       if (!w.project || state.projects.some((p) => p.id === `w${w.week}`)) continue;
       const p = { id: `w${w.week}`, title: cap(plain(w.project.title)), week: w.week, status: "Not started", requirements: w.project.items,
         repoUrl: "", results: "", notes: "", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-      await db.put("projects", p);
+      await db.put("projects", p, undefined, { mt: 1 }); // seed data never wins a sync merge against a real edit
       state.projects.push(p);
     }
     state.settings.seeded = true;
     await saveSettings();
   }
-  for (const p of state.projects) if (/^[a-z]/.test(p.title)) { p.title = cap(p.title); await db.put("projects", p); }
+  for (const p of state.projects) if (/^[a-z]/.test(p.title)) { p.title = cap(p.title); await db.put("projects", p, undefined, { mt: p._mt || 1 }); }
 }
 const saveSettings = () => db.put("kv", state.settings, "settings");
 const saveProgress = () => db.put("kv", state.progress, "progress");
@@ -184,7 +189,7 @@ function rubricScore(n) {
 function xpTotal() {
   const items = Object.entries(state.progress).filter(([k, v]) => v === true && /^w\d+\.(day|sun|pass|\w{3}\.st)/.test(k)).length;
   return items * XP.item + state.projects.filter((p) => p.status === "Done").length * XP.project
-    + (state.progress._quizCorrect || 0) * XP.quizCorrect + state.recordings.length * XP.recording + state.notes.length * XP.note + planXp();
+    + (state.progress._quizCorrect || 0) * XP.quizCorrect + state.recordings.length * XP.recording + state.notes.length * XP.note + state.pages.length * XP.page + planXp();
 }
 function streak() {
   const a = state.progress._activity || {};
@@ -247,6 +252,7 @@ const routes = [
   [/^#\/week\/(\d+)$/, viewWeek, "library"],
   [/^#\/topic\/(\d+)\.(\w{3})$/, viewTopic, "library"],
   [/^#\/notes$/, viewNotes, "library"],
+  [/^#\/pages$/, viewPages, "library"],
   [/^#\/note\/(.+)$/, viewNote, "library"],
   [/^#\/projects$/, viewProjects, "library"],
   [/^#\/project\/(.+)$/, viewProject, "library"],
@@ -508,6 +514,7 @@ function viewTopic(numStr, day) {
       <div class="tasks">${mdi(row.tasks)}</div>
       <div class="row stretch"><button class="btn" data-action="topicNote" data-week="${n}" data-day="${day}">${icon("note")} Topic note</button><a class="btn dark" href="#/focus">${icon("timer")} Focus</a></div>
     </div>
+    ${pagesCard("day", `${n}.${day}`)}
     <div class="card"><div class="row between"><div class="eyebrow" style="margin:0">${icon("list")} What to cover</div><span class="tag ${done === t.sub.length ? "mint" : "lav"}">${done}/${t.sub.length}</span></div>
       ${bar((done / t.sub.length) * 100)}
       ${t.sub.map((s, i) => checkRow(`w${n}.${day}.st.${i}`, s)).join("")}</div>
@@ -718,6 +725,7 @@ function viewNotes() {
   const notes = state.notes.filter((n) => (ui.notesWeek === "all" || String(n.week) === ui.notesWeek) && (!q || (n.title + " " + n.body).toLowerCase().includes(q)))
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
   return `${head({ title: "Notes", back: "#/library", right: `<button class="circle dark" data-action="newNote" aria-label="New note">${icon("plus")}</button>` })}
+    <a class="card link-card pg-link" href="#/pages"><span class="pg-lic">${icon("pen")}</span><span class="lt"><b>Handwritten notes</b><small>${state.pages.length ? plural(state.pages.length, "page") : "Photos and sketches of your paper notes"}</small></span>${icon("chev")}</a>
     ${state.notes.length ? `<input class="search" type="search" placeholder="Search your notes" value="${esc(ui.notesQuery)}" data-input="noteSearch">${chips(filters, ui.notesWeek, "notesWeek")}` : ""}
     <div id="noteList">${notesList(notes)}</div>`;
 }
@@ -801,7 +809,7 @@ function viewAudio() {
   const recs = state.recordings.filter((r) => ui.audioFilter === "all" || kindOf(r) === ui.audioFilter).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const total = state.recordings.reduce((a, r) => a + (r.duration || 0), 0);
   return `${head({ title: "Recordings", back: "#/library" })}
-    <div class="hero-wrap"><div class="card hero"><div class="hero-art"><span class="tag">${state.recordings.length} clips · ${fmtDur(total)}</span>${scene("mic")}</div>
+    <div class="hero-wrap"><div class="card hero"><div class="hero-art"><span class="tag">${plural(state.recordings.length, "clip")} · ${fmtDur(total)}</span>${scene("mic")}</div>
       <div class="hero-body"><button class="play" data-action="record" data-title="Practice recording" data-ltype="general" data-lid="" data-week="${currentWeek()}" aria-label="New recording">${icon("mic")}</button>
       <h2>Practice out loud</h2><p>Project walkthroughs, interview answers and Friday drills.</p>
       <a class="btn sm" href="#/drill" style="margin-top:12px">${icon("bolt")} Quick mock drill</a></div></div></div>
@@ -837,13 +845,14 @@ function viewSettings() {
       <div class="circle dark" style="width:64px;height:64px;font-size:26px">${esc(initial())}</div>
       <div style="flex:1"><input class="title-input" style="font-size:22px" placeholder="Your name" value="${esc(state.settings.name || "")}" data-input="setting" data-field="name">
       <div class="small muted">${xpTotal()} XP · ${streak()}-day streak · ${overallPct()}% of roadmap</div></div></div>
-    <div class="card"><h3>Google Drive backup</h3>
-      <p class="small muted">One file with progress, learning plans, notes, projects and every recording. In the share sheet choose <b>Drive</b>, pick a folder, save. API keys are never included.</p>
+    ${driveCard()}
+    <div class="card"><h3>Backup file</h3>
+      <p class="small muted">One file with progress, learning plans, notes, projects, handwritten pages and every recording. In the share sheet choose <b>Drive</b> or any app to keep it. API keys are never included.</p>
       <p class="small">${last ? `Last backup ${fmtDateTime(last)}` : "No backup yet."}</p>
-      <div class="stack"><button class="btn dark wide" data-action="backup">${icon("cloud")} Back up to Google Drive</button>
+      <div class="stack"><button class="btn dark wide" data-action="backup">${icon("cloud")} Save a backup file</button>
       <button class="btn wide" data-action="restore">Restore from a backup file</button></div>
       <input type="file" id="restoreInput" accept="application/json,.json" hidden>
-      <p class="small muted" style="margin:10px 0 0">Restoring replaces everything on this phone.</p></div>
+      <p class="small muted" style="margin:10px 0 0">${syncInfo.connected ? "Restoring replaces this phone's data with the file, then Drive sync adds back anything newer from your Drive folder." : "Restoring replaces everything on this phone."}</p></div>
     <a class="card link-card" href="#/settings/ai"><span class="bubble b3">${icon("sparkle")}</span><span class="lt"><b>AI assistant</b><small>${currentAi().ready ? `${esc(currentAi().name)} is connected` : "Add a Gemini, OpenAI, Claude or OpenRouter key"}</small></span>${icon("chev")}</a>
     <div class="card"><h3>Appearance</h3><div class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${(state.settings.theme || "system") === v ? "on" : ""}" data-action="theme" data-val="${v}">${l}</button>`).join("")}</div></div>
     <div class="card"><h3>Daily goal</h3><p class="small muted">Minutes of study a day, from focus sessions and finished lessons.</p>
@@ -853,7 +862,7 @@ function viewSettings() {
     <div class="card"><h3>Schedule</h3><label class="field"><span>Week 1 starts (Monday)</span><input type="date" id="startInput" value="${esc(state.settings.startDate || "")}"></label>
       <button class="btn wide" data-action="saveStart">Save schedule</button></div>
     <a class="card" href="#/guide" style="display:flex;gap:12px;align-items:center;font-weight:600">${icon("book")} <span style="flex:1">Guide, rubric and free resources</span>${icon("chev")}</a>
-    <p class="small muted center">Roadmap Tracker 2.0 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.recordings.length, "recording")}</p>`;
+    <p class="small muted center">Roadmap Tracker 2.1 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.pages.length, "handwritten page")} · ${plural(state.recordings.length, "recording")}</p>`;
 }
 function viewGuide() {
   return `${head({ title: "Guide", back: "#/library" })}${Object.values(roadmap.guide).map((s) => `<div class="card prose">${mdb(s)}</div>`).join("")}`;
@@ -1066,6 +1075,7 @@ function viewLearn() {
       ${row("#/review", "c1", "layers", "Flashcard review", due ? `${due} due today` : "Nothing due right now")}
       ${row("#/import", "c5", "upload", "Import a plan", "Paste an AI answer or open a plan file")}
       ${row("#/notes", "c2", "note", "Notes", plural(state.notes.length, "note"))}
+      ${row("#/pages", "c4", "pen", "Handwritten notes", state.pages.length ? plural(state.pages.length, "page") : "Photos and sketches of your notes")}
       ${row("#/projects", "c3", "box", "Projects", `${done} of ${state.projects.length} done`)}
       ${row("#/audio", "c4", "mic", "Recordings", plural(state.recordings.length, "recording"))}
       ${row("#/guide", "c5", "book", "Guide & resources", "Rubric, interview tips, free courses")}
@@ -1213,7 +1223,8 @@ function viewLesson(pid, lid) {
         <div class="row stretch"><a class="btn" href="#/focus">${icon("timer")} Focus timer</a><button class="btn" data-action="lessonNote" ${ids}>${icon("note")} ${note ? "Open note" : "Write a note"}</button></div></div>
       <div class="card"><div class="eyebrow">${icon("mic")} Explain it out loud</div>
         <p class="small muted">Teaching it back is the quickest way to find the gaps. Record a two-minute explanation.</p>
-        <button class="btn wide" data-action="record" data-title="${esc(l.title)} explanation" data-ltype="lesson" data-lid="${plan.id}:${l.id}">${icon("mic")} Record an explanation</button></div>`;
+        <button class="btn wide" data-action="record" data-title="${esc(l.title)} explanation" data-ltype="lesson" data-lid="${plan.id}:${l.id}">${icon("mic")} Record an explanation</button></div>
+      ${pagesCard("lesson", `${plan.id}:${l.id}`)}`;
   } else if (step === "quiz") {
     const answers = ui.lessonQuiz[l.id] || {};
     const answered = Object.keys(answers).length;
@@ -1223,13 +1234,14 @@ function viewLesson(pid, lid) {
         const a = answers[qi];
         const done = a !== undefined;
         return `<div class="lq"><div class="lq-q"><span class="qn">${qi + 1}</span><div>${safeMdInline(q.q)}</div></div><div class="opts">${q.options.map((o, oi) => {
-          const cls = done ? (oi === q.answer ? "right" : oi === a ? "picked" : "dim") : "";
-          return `<button class="opt ${cls}" data-action="lqPick" ${ids} data-q="${qi}" data-i="${oi}" ${done ? "disabled" : ""}><span class="rd">${done && oi === q.answer ? icon("check") : "ABCDEF"[oi]}</span><span class="tx">${safeMdInline(o)}</span></button>`;
+          const cls = done ? (oi === q.answer ? "right" : oi === a ? "wrong" : "dim") : "";
+          const mark = done && oi === q.answer ? icon("check") : done && oi === a ? icon("x") : "ABCDEF"[oi];
+          return `<button class="opt ${cls}" data-action="lqPick" ${ids} data-q="${qi}" data-i="${oi}" ${done ? "disabled" : ""}><span class="rd">${mark}</span><span class="tx">${safeMdInline(o)}</span></button>`;
         }).join("")}</div>
         ${done ? `<div class="why ${a === q.answer ? "ok" : ""}"><span class="bulb">${icon(a === q.answer ? "check" : "bulb")}</span><div><b>${a === q.answer ? "Right." : "Not quite."}</b> ${safeMdInline(q.explanation || "")}</div></div>` : ""}</div>`;
       }).join("") : `<p class="muted">This lesson has no questions yet.</p>`}
       ${answered && answered === l.quiz.length ? `<div class="quiz-score"><b>${right}/${l.quiz.length}</b> correct</div>` : ""}
-      <div class="row stretch">${answered ? `<button class="btn" data-action="lqReset" ${ids}>Try again</button>` : ""}<button class="btn" data-action="aiHelp" data-kind="quiz" ${ids}>${icon("sparkle")} More questions</button></div></div>`;
+      <div class="row stretch lq-actions">${answered ? `<button class="btn" data-action="lqReset" ${ids}>Try again</button>` : ""}<button class="btn" data-action="aiHelp" data-kind="quiz" ${ids}>${icon("sparkle")} More questions</button></div></div>`;
   } else {
     body = `<div class="card"><div class="eyebrow">${icon("star")} How well do you know it now?</div>
         <div class="conf5">${[1, 2, 3, 4, 5].map((v) => `<button class="${lp.conf === v ? "on" : ""}" data-action="lessonConf" ${ids} data-val="${v}">${v}</button>`).join("")}</div>
@@ -1638,6 +1650,472 @@ const planActions = {
   },
 };
 
+// ---------- handwritten notes ----------
+// Photos of paper notes, gallery images and sketches, attached to a roadmap day, a lesson, or nothing.
+const pageUrls = new Map();
+const thumbsInFlight = new Set();
+function pageThumbUrl(p) {
+  const key = `${p._mt || 0}:${p.thumb ? 1 : 0}`;
+  const hit = pageUrls.get(p.id);
+  if (hit && hit.key === key) return hit.url;
+  if (hit) URL.revokeObjectURL(hit.url);
+  const src = p.thumb || p.blob;
+  if (!src) return "";
+  const url = URL.createObjectURL(src);
+  pageUrls.set(p.id, { key, url });
+  if (!p.thumb && p.blob) fillThumb(p);
+  return url;
+}
+// Thumbnails are local only (not in backups or Drive), so pages that arrive by restore or sync get one made here.
+async function fillThumb(p) {
+  if (thumbsInFlight.has(p.id)) return;
+  thumbsInFlight.add(p.id);
+  try {
+    p.thumb = await makeThumb(p.blob);
+    await db.put("pages", p, undefined, { sync: true });
+    document.querySelectorAll(`[data-pg="${p.id}"] img`).forEach((img) => { img.src = pageThumbUrl(p); });
+  } catch { /* keep showing the full image */ } finally { thumbsInFlight.delete(p.id); }
+}
+function forgetPageUrl(id) {
+  const hit = pageUrls.get(id);
+  if (hit) URL.revokeObjectURL(hit.url);
+  pageUrls.delete(id);
+}
+function pageLinkInfo(p) {
+  if (p.linkType === "lesson") {
+    const [pid, lid] = String(p.linkId || "").split(":");
+    const plan = planById(pid);
+    const f = plan && findLesson(plan, lid);
+    return f ? { label: f.l.title, sub: plan.title, href: `#/lesson/${pid}/${lid}` } : { label: "A lesson that was removed", sub: "", href: "" };
+  }
+  if (p.linkType === "day") {
+    const [n, day] = String(p.linkId || "").split(".");
+    const row = WEEKS[Number(n) - 1]?.days.find((d) => d.day === day);
+    return row ? { label: plain(row.topic), sub: `Week ${n} · ${DAY_NAMES[day] || day}`, href: `#/topic/${n}.${day}` } : { label: "Roadmap day", sub: "", href: "" };
+  }
+  return null;
+}
+const byCreated = (a, b) => String(a.createdAt).localeCompare(String(b.createdAt));
+const pagesFor = (type, id) => state.pages.filter((p) => p.linkType === type && p.linkId === id).sort(byCreated);
+// scope "at:<type>|<id>" is one lesson's or day's pages in order; "f:<filter>" is the gallery, newest first.
+function scopedPages(scope) {
+  if (scope.startsWith("at:")) { const [type, id] = scope.slice(3).split("|"); return pagesFor(type, id); }
+  const f = scope.slice(2) || "all";
+  return state.pages.filter((p) => f === "all" || (p.linkType || "none") === f).sort((a, b) => byCreated(b, a));
+}
+const pageName = (p) => p.title || `Page from ${new Date(p.createdAt).toLocaleDateString(undefined, { day: "numeric", month: "short" })}`;
+function pageThumb(p, scope, extra = "") {
+  return `<button class="pg-thumb" data-pg="${p.id}" data-action="pageOpen" data-id="${p.id}" data-scope="${esc(scope)}" aria-label="Open ${esc(pageName(p))}">
+    <img src="${pageThumbUrl(p)}" alt="" loading="lazy" decoding="async">${extra}</button>`;
+}
+function addPageButtons(type, id) {
+  const a = `data-ltype="${type}" data-lid="${esc(id)}"`;
+  return `<div class="pg-add"><button class="btn sm" data-action="pageCamera" ${a}>${icon("camera")} Camera</button><button class="btn sm" data-action="pageGallery" ${a}>${icon("image")} Gallery</button><button class="btn sm" data-action="pageSketch" ${a}>${icon("pen")} Sketch</button></div>`;
+}
+function pagesCard(type, id) {
+  const list = pagesFor(type, id);
+  const scope = `at:${type}|${id}`;
+  return `<div class="card pages-card"><div class="row between"><div class="eyebrow" style="margin:0">${icon("pen")} Handwritten notes</div>${list.length ? `<span class="tag lav">${plural(list.length, "page")}</span>` : ""}</div>
+    ${list.length ? `<div class="pg-strip">${list.map((p) => pageThumb(p, scope)).join("")}</div>`
+      : `<p class="small muted" style="margin:8px 0 12px">Photograph your paper notes for this ${type === "lesson" ? "lesson" : "day"}, add them from your gallery, or write on a blank page.</p>`}
+    ${addPageButtons(type, id)}</div>`;
+}
+function viewPages() {
+  const f = ui.pagesFilter || "all";
+  const count = (k) => state.pages.filter((p) => (p.linkType || "none") === k).length;
+  const filters = [["all", "All", state.pages.length], ["day", "Roadmap days", count("day")], ["lesson", "Lessons", count("lesson")], ["none", "Loose pages", count("none")]]
+    .filter(([k, , n]) => k === "all" || n);
+  const list = scopedPages(`f:${f}`);
+  const grid = list.map((p) => {
+    const info = pageLinkInfo(p);
+    return `<div class="pg-cell">${pageThumb(p, `f:${f}`)}<div class="pg-cap"><b>${esc(pageName(p))}</b><small>${info ? esc(info.label) : "Not attached"}</small></div></div>`;
+  }).join("");
+  return `${head({ title: "Handwritten", back: "#/library" })}
+    <div class="card"><p class="small muted" style="margin:0 0 12px">Pages added here aren't attached to anything. To attach a page to a lesson or a roadmap day, add it from that lesson's Practice step or that day's page.</p>${addPageButtons("none", "")}</div>
+    ${state.pages.length ? chips(filters, f, "pagesFilter") : ""}
+    ${list.length ? `<div class="pg-grid">${grid}</div>`
+      : `<div class="empty">${scene("notes")}<h3 style="color:var(--ink)">${state.pages.length ? "No pages here" : "Your handwritten notes"}</h3><p>${state.pages.length ? "Try another filter." : "Photos of your notebook, whiteboard snaps and quick sketches live here, next to what you were studying."}</p></div>`}`;
+}
+
+function pickPageImages(ctx, camera) {
+  document.querySelectorAll(".pg-picker").forEach((x) => x.remove());
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "image/*";
+  inp.className = "pg-picker";
+  inp.hidden = true;
+  if (camera) inp.setAttribute("capture", "environment");
+  else inp.multiple = true;
+  inp.addEventListener("change", () => {
+    const files = [...(inp.files || [])];
+    inp.remove();
+    addPages(files, ctx, camera ? "camera" : "gallery");
+  });
+  document.body.appendChild(inp);
+  inp.click();
+}
+async function addPages(files, ctx, source) {
+  if (!files.length) return;
+  if (files.length > 1) toast(`Adding ${files.length} pages…`);
+  let added = 0;
+  let failed = 0;
+  for (const file of files) {
+    try {
+      const img = await processImage(file);
+      const now = new Date().toISOString();
+      const p = { id: uid(), title: "", linkType: ctx.type || "none", linkId: ctx.type === "none" ? "" : ctx.id || "", source, blobRev: uid(), createdAt: now, updatedAt: now, ...img };
+      await db.put("pages", p);
+      state.pages.push(p);
+      added++;
+    } catch { failed++; }
+  }
+  if (added) { markActive(); await saveProgress(); tap(); render(); }
+  toast(failed ? `Added ${added}, couldn't read ${failed} ${failed === 1 ? "image" : "images"}` : added > 1 ? `Added ${added} pages` : `Page added · +${XP.page} XP`);
+}
+
+// ----- full-screen viewer with pinch zoom -----
+let viewer = null;
+function overlayEl(id, cls) {
+  let el = document.getElementById(id);
+  if (!el) { el = document.createElement("div"); el.id = id; el.className = cls; el.setAttribute("role", "dialog"); el.setAttribute("aria-modal", "true"); document.body.appendChild(el); }
+  return el;
+}
+function pushOverlay(name) { try { history.pushState({ overlay: name }, ""); } catch {} }
+function openViewer(id, scope) {
+  const ids = scopedPages(scope).map((p) => p.id);
+  if (!ids.includes(id)) return;
+  viewer = { ids, i: ids.indexOf(id), scope, url: null };
+  overlayEl("viewer", "viewer").hidden = false;
+  document.body.classList.add("overlay-open");
+  pushOverlay("viewer");
+  renderViewer();
+}
+function closeViewer(fromHistory) {
+  if (!viewer) return;
+  if (viewer.url) URL.revokeObjectURL(viewer.url);
+  viewer = null;
+  const el = $("#viewer");
+  if (el) { el.hidden = true; el.innerHTML = ""; }
+  if (!$("#sketch") || $("#sketch").hidden) document.body.classList.remove("overlay-open");
+  if (!fromHistory && history.state?.overlay === "viewer") history.back();
+}
+function renderViewer() {
+  const el = $("#viewer");
+  const p = viewer && state.pages.find((x) => x.id === viewer.ids[viewer.i]);
+  if (!el || !p) return closeViewer();
+  if (viewer.url) URL.revokeObjectURL(viewer.url);
+  viewer.url = URL.createObjectURL(p.blob);
+  const info = pageLinkInfo(p);
+  const n = viewer.ids.length;
+  el.innerHTML = `<div class="vw-top"><button class="circle sm" data-action="viewerClose" aria-label="Close">${icon("x")}</button>
+      <div class="vw-title"><b>${esc(pageName(p))}</b><small>${n > 1 ? `${viewer.i + 1} of ${n}` : ""}${n > 1 && info ? " · " : ""}${info ? esc(info.sub || info.label) : ""}</small></div>
+      <button class="circle sm" data-action="pageShare" data-id="${p.id}" aria-label="Share page">${icon("share")}</button></div>
+    <div class="vw-stage" id="vwStage"><img id="vwImg" src="${viewer.url}" alt="${esc(pageName(p))}" draggable="false"></div>
+    ${n > 1 ? `<button class="circle vw-nav prev" data-action="viewerStep" data-dir="-1" aria-label="Previous page" ${viewer.i === 0 ? "disabled" : ""}>${icon("chev")}</button>
+      <button class="circle vw-nav next" data-action="viewerStep" data-dir="1" aria-label="Next page" ${viewer.i === n - 1 ? "disabled" : ""}>${icon("chev")}</button>` : ""}
+    <div class="vw-bar">
+      <button data-action="pageRotate" data-id="${p.id}">${icon("rotate")}<span>Rotate</span></button>
+      <button data-action="pageRename" data-id="${p.id}">${icon("edit")}<span>Rename</span></button>
+      ${info?.href ? `<button data-action="pageGoto" data-href="${info.href}">${icon("arrow")}<span>${p.linkType === "lesson" ? "Lesson" : "Day"}</span></button>` : ""}
+      <button class="danger" data-action="pageDelete" data-id="${p.id}">${icon("trash")}<span>Delete</span></button></div>`;
+  bindZoom($("#vwStage"), $("#vwImg"));
+}
+function bindZoom(stage, img) {
+  const t = { s: 1, x: 0, y: 0 };
+  const pts = new Map();
+  let g = null;
+  let lastTap = 0;
+  const apply = (anim) => {
+    const r = stage.getBoundingClientRect();
+    const maxX = ((t.s - 1) * r.width) / 2;
+    const maxY = ((t.s - 1) * r.height) / 2;
+    if (t.s <= 1) { t.s = 1; if (!g || g.mode !== "swipe") { t.x = 0; t.y = 0; } } else { t.x = Math.max(-maxX, Math.min(maxX, t.x)); t.y = Math.max(-maxY, Math.min(maxY, t.y)); }
+    img.style.transition = anim ? "transform .2s ease-out" : "none";
+    img.style.transform = `translate(${t.x}px, ${t.y}px) scale(${t.s})`;
+  };
+  const mid = () => { const [a, b] = [...pts.values()]; return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) || 1 }; };
+  stage.addEventListener("pointerdown", (e) => {
+    stage.setPointerCapture(e.pointerId);
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.size === 1) g = { mode: t.s > 1 ? "pan" : "swipe", sx: e.clientX, sy: e.clientY, x: t.x, y: t.y, at: Date.now(), moved: false };
+    else if (pts.size === 2) { const m = mid(); g = { mode: "pinch", m, s: t.s, x: t.x, y: t.y, moved: true }; }
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!pts.has(e.pointerId) || !g) return;
+    pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (g.mode === "pinch" && pts.size >= 2) {
+      const m = mid();
+      t.s = Math.max(1, Math.min(6, (g.s * m.d) / g.m.d));
+      t.x = g.x + (m.x - g.m.x);
+      t.y = g.y + (m.y - g.m.y);
+      apply(false);
+    } else if (pts.size === 1) {
+      const dx = e.clientX - g.sx;
+      const dy = e.clientY - g.sy;
+      if (Math.abs(dx) + Math.abs(dy) > 8) g.moved = true;
+      if (g.mode === "pan") { t.x = g.x + dx; t.y = g.y + dy; apply(false); }
+      else if (g.mode === "swipe" && viewer.ids.length > 1) { t.x = dx * 0.6; apply(false); }
+    }
+  });
+  const up = (e) => {
+    if (!pts.has(e.pointerId)) return;
+    pts.delete(e.pointerId);
+    if (!g) return;
+    if (g.mode === "pinch") { if (pts.size === 0) { g = null; apply(true); } return; }
+    const dx = e.clientX - g.sx;
+    const dy = e.clientY - g.sy;
+    const mode = g.mode;
+    const moved = g.moved;
+    g = null;
+    if (mode === "swipe" && Math.abs(dx) > 70 && Math.abs(dy) < 90) {
+      const dir = dx < 0 ? 1 : -1;
+      if (viewer.i + dir >= 0 && viewer.i + dir < viewer.ids.length) { viewer.i += dir; return renderViewer(); }
+    }
+    if (!moved && Date.now() - lastTap < 300) {
+      // double tap: zoom in around the tapped spot, or back out
+      lastTap = 0;
+      if (t.s > 1) { t.s = 1; t.x = 0; t.y = 0; } else {
+        const r = stage.getBoundingClientRect();
+        t.s = 2.5;
+        t.x = -(e.clientX - (r.left + r.width / 2)) * 1.5;
+        t.y = -(e.clientY - (r.top + r.height / 2)) * 1.5;
+      }
+      return apply(true);
+    }
+    if (!moved) lastTap = Date.now();
+    apply(true);
+  };
+  stage.addEventListener("pointerup", up);
+  stage.addEventListener("pointercancel", up);
+}
+
+// ----- sketch pad -----
+let sketch = null;
+const INKS = [["#111827", "Black"], ["#2563eb", "Blue"], ["#dc2626", "Red"], ["#059669", "Green"]];
+function openSketch(ctx) {
+  const el = overlayEl("sketch", "sketch");
+  el.hidden = false;
+  document.body.classList.add("overlay-open");
+  el.innerHTML = `<div class="sk-top"><button class="btn sm ghost" data-action="sketchClose">Cancel</button><b>New page</b><button class="btn sm dark" data-action="sketchSave">Save</button></div>
+    <div class="sk-tools">
+      ${INKS.map(([c, name], i) => `<button class="sk-ink ${i === 0 ? "on" : ""}" data-action="sketchInk" data-color="${c}" aria-label="${name} pen" style="--ink-c:${c}"></button>`).join("")}
+      <button class="sk-tool" data-action="sketchWidth" aria-label="Line thickness"><span class="sk-w" id="skW"></span></button>
+      <button class="sk-tool" data-action="sketchEraser" id="skEraser" aria-label="Eraser" aria-pressed="false">${icon("eraser")}</button>
+      <span class="sk-gap"></span>
+      <button class="sk-tool" data-action="sketchUndo" aria-label="Undo">${icon("undo")}</button>
+      <button class="sk-tool" data-action="sketchClear" aria-label="Clear page">${icon("trash")}</button></div>
+    <div class="sk-paper"><canvas id="skCanvas"></canvas></div>`;
+  sketch = { ctx, pad: sketchPad($("#skCanvas")), width: 3 };
+  pushOverlay("sketch");
+}
+function closeSketch(fromHistory) {
+  if (!sketch) return;
+  sketch = null;
+  const el = $("#sketch");
+  if (el) { el.hidden = true; el.innerHTML = ""; }
+  if (!viewer) document.body.classList.remove("overlay-open");
+  if (!fromHistory && history.state?.overlay === "sketch") history.back();
+}
+window.addEventListener("resize", () => { if (sketch) sketch.pad.resize(); });
+window.addEventListener("popstate", () => {
+  const o = history.state?.overlay;
+  if (viewer && o !== "viewer") closeViewer(true);
+  if (sketch && o !== "sketch") {
+    if (!sketch.pad.isEmpty() && !confirm("Discard this sketch?")) return pushOverlay("sketch");
+    closeSketch(true);
+  }
+});
+
+const pageActions = {
+  pageCamera(el) { pickPageImages({ type: el.dataset.ltype, id: el.dataset.lid }, true); },
+  pageGallery(el) { pickPageImages({ type: el.dataset.ltype, id: el.dataset.lid }, false); },
+  pageSketch(el) { openSketch({ type: el.dataset.ltype, id: el.dataset.lid }); },
+  pagesFilter(el) { ui.pagesFilter = el.dataset.val; render(); },
+  pageOpen(el) { openViewer(el.dataset.id, el.dataset.scope); },
+  viewerClose() { closeViewer(); },
+  viewerStep(el) {
+    const i = viewer.i + Number(el.dataset.dir);
+    if (i >= 0 && i < viewer.ids.length) { viewer.i = i; renderViewer(); }
+  },
+  pageGoto(el) { const href = el.dataset.href; closeViewer(); setTimeout(() => { location.hash = href; }, 0); },
+  async pageRotate(el) {
+    const p = state.pages.find((x) => x.id === el.dataset.id);
+    if (!p || el.dataset.busy) return;
+    el.dataset.busy = "1";
+    try {
+      Object.assign(p, await rotateImage(p.blob), { updatedAt: new Date().toISOString(), blobRev: uid() });
+      await db.put("pages", p);
+      forgetPageUrl(p.id);
+      renderViewer();
+      render();
+    } catch (e) { toast("Couldn't rotate: " + e.message); delete el.dataset.busy; }
+  },
+  async pageRename(el) {
+    const p = state.pages.find((x) => x.id === el.dataset.id);
+    if (!p) return;
+    const name = prompt("Name this page", p.title || "");
+    if (name === null) return;
+    p.title = name.trim().slice(0, 80);
+    p.updatedAt = new Date().toISOString();
+    await db.put("pages", p);
+    renderViewer();
+    render();
+  },
+  async pageShare(el) {
+    const p = state.pages.find((x) => x.id === el.dataset.id);
+    if (!p) return;
+    const base = (p.title || "handwritten-note").replace(/[^\w-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40) || "handwritten-note";
+    try { await shareBlob(`${base}.jpg`, p.blob, pageName(p)); } catch (e) { if (!/cancel/i.test(e.message || "")) toast("Couldn't share: " + e.message); }
+  },
+  async pageDelete(el) {
+    const p = state.pages.find((x) => x.id === el.dataset.id);
+    if (!p || !confirm("Delete this page? This can't be undone.")) return;
+    await db.remove("pages", p.id);
+    state.pages = state.pages.filter((x) => x.id !== p.id);
+    forgetPageUrl(p.id);
+    viewer.ids = viewer.ids.filter((id) => id !== p.id);
+    viewer.i = Math.min(viewer.i, viewer.ids.length - 1);
+    toast("Page deleted");
+    if (viewer.ids.length) renderViewer(); else closeViewer();
+    render();
+  },
+  sketchClose() {
+    if (sketch && !sketch.pad.isEmpty() && !confirm("Discard this sketch?")) return;
+    closeSketch();
+  },
+  async sketchSave(el) {
+    if (!sketch) return;
+    if (sketch.pad.isEmpty()) return toast("Write or draw something first");
+    el.disabled = true;
+    const { ctx } = sketch;
+    const blob = await sketch.pad.toBlob();
+    closeSketch();
+    await addPages([blob], ctx, "sketch");
+  },
+  sketchInk(el) {
+    document.querySelectorAll(".sk-ink").forEach((b) => b.classList.toggle("on", b === el));
+    $("#skEraser")?.classList.remove("on");
+    $("#skEraser")?.setAttribute("aria-pressed", "false");
+    sketch.pad.setTool({ color: el.dataset.color, eraser: false });
+  },
+  sketchWidth() {
+    sketch.width = sketch.width === 3 ? 6 : sketch.width === 6 ? 1.6 : 3;
+    $("#skW").style.setProperty("--w", `${Math.max(3, sketch.width * 2)}px`);
+    sketch.pad.setTool({ width: sketch.width });
+  },
+  sketchEraser(el) {
+    const on = !el.classList.contains("on");
+    el.classList.toggle("on", on);
+    el.setAttribute("aria-pressed", String(on));
+    sketch.pad.setTool({ eraser: on });
+  },
+  sketchUndo() { sketch?.pad.undo(); },
+  sketchClear() { if (sketch && !sketch.pad.isEmpty() && confirm("Clear the whole page?")) sketch.pad.clear(); },
+};
+
+// ---------- Google Drive sync ----------
+let syncInfo = {};
+let syncTimer = null;
+const editing = () => !!document.activeElement?.matches?.("input, textarea, select, [contenteditable]");
+async function refreshSyncInfo() { syncInfo = await syncState(); }
+function agoText(ms) {
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return fmtDateTime(new Date(ms).toISOString());
+}
+function scheduleSync(delay = 15000) {
+  if (!syncInfo.connected || !driveAvailable()) return;
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(() => runSync("auto"), delay);
+}
+async function runSync(reason) {
+  clearTimeout(syncTimer);
+  syncTimer = null;
+  try {
+    const r = await syncNow(reason);
+    await refreshSyncInfo();
+    if (r && !r.skipped && (r.applied || r.firstSync)) { await load(); applyTheme(); }
+    if (!editing()) render();
+    if (r?.conflicts) toast(r.conflicts === 1 ? "A note changed on two phones, so both versions are kept" : `${r.conflicts} notes changed on two phones, so both versions are kept`);
+    else if (reason === "manual") toast(r?.waiting ? "Synced. Some pages from another phone are still uploading." : "Synced with Google Drive");
+    return r;
+  } catch (e) {
+    await refreshSyncInfo();
+    if (location.hash === "#/settings" && !editing()) render();
+    if (reason === "manual" || reason === "connect") throw e;
+    return null;
+  }
+}
+onSyncStatus((s) => {
+  const el = $("#syncLine");
+  if (el && s.running) { el.textContent = s.phase || "Syncing…"; el.classList.remove("err"); }
+});
+db.onChange(() => scheduleSync());
+
+function driveCard() {
+  if (!driveAvailable()) {
+    return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic">${icon("drive")}</span><div><h3>Google Drive sync</h3>
+      <p class="small muted" style="margin:0">Sync works in the Android app. Here, use a backup file.</p></div></div></div>`;
+  }
+  const s = syncInfo;
+  const st = syncStatus();
+  const setupHelp = s.lastErrorCode === "SETUP_NEEDED"
+    ? `<div class="sync-warn">${icon("x")}<span>${esc(s.lastError || "Google Drive isn't set up for this build of the app yet.")} The steps are in the app's README, under Google Drive sync.</span></div>` : "";
+  if (!s.connected) {
+    return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic">${icon("drive")}</span><div><h3>Google Drive sync</h3>
+      <p class="small muted" style="margin:0">Keeps your progress, notes, handwritten pages, plans and recordings in a <b>Roadmap Tracker</b> folder in your Drive, and in step on every phone you use.</p></div></div>
+      ${setupHelp}
+      <button class="btn dark wide" data-action="driveConnect">${icon("drive")} Connect Google Drive</button>
+      <p class="small muted" style="margin:10px 0 0">The app can see only the files it makes in that folder, nothing else in your Drive.</p></div>`;
+  }
+  const err = !st.running && s.lastError;
+  const line = st.running ? st.phase || "Syncing…" : err ? s.lastError : s.lastSync ? `Synced ${agoText(s.lastSync)}` : "Not synced yet";
+  return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic on">${icon("drive")}</span><div><h3>Google Drive sync</h3>
+      <p class="small muted" style="margin:0">${s.email ? `${esc(s.email)} · ` : ""}folder <b>Roadmap Tracker</b></p></div></div>
+    <p class="sync-line ${err ? "err" : ""}" id="syncLine" role="status">${esc(line)}</p>
+    ${s.waiting ? `<p class="small muted">${plural(s.waiting, "file")} from another phone ${s.waiting === 1 ? "is" : "are"} still on the way.</p>` : ""}
+    ${setupHelp}
+    <div class="row stretch"><button class="btn dark" data-action="driveSync" ${st.running ? "disabled" : ""}>${icon("sync")} Sync now</button><button class="btn" data-action="driveDisconnect">Disconnect</button></div>
+    <p class="small muted" style="margin:10px 0 0">Syncs when you open the app and shortly after each change.</p></div>`;
+}
+const syncActions = {
+  async driveConnect(el) {
+    el.disabled = true;
+    try {
+      const r = await connectDrive();
+      await refreshSyncInfo();
+      await load();
+      applyTheme();
+      render();
+      toast(r?.firstSync ? "Connected. Your data is now in the Roadmap Tracker folder in Drive." : "Connected to Google Drive");
+    } catch (e) {
+      await refreshSyncInfo();
+      render();
+      if (e.code !== "CANCELLED") toast(e.message || "Couldn't connect to Google Drive");
+    }
+  },
+  async driveSync(el) {
+    el.disabled = true;
+    try { await runSync("manual"); } catch (e) {
+      if (e.code === "NEEDS_SIGN_IN") {
+        try { await syncInteractive(); await refreshSyncInfo(); await load(); render(); toast("Synced with Google Drive"); return; } catch (e2) { if (e2.code === "CANCELLED") return render(); e = e2; }
+      }
+      toast(e.message || "Sync didn't finish");
+      render();
+    }
+  },
+  async driveDisconnect() {
+    if (!confirm("Stop syncing with Google Drive? Your data stays on this phone and in your Drive folder.")) return;
+    clearTimeout(syncTimer);
+    await disconnectDrive();
+    await refreshSyncInfo();
+    render();
+    toast("Google Drive disconnected");
+  },
+};
+
 // ---------- sheets ----------
 function openSheet(html) {
   $("#sheetPanel").innerHTML = `<div class="grab"></div>${html}`;
@@ -1920,7 +2398,7 @@ const actions = {
       const info = await exportBackup();
       state.settings.lastBackup = new Date().toISOString();
       await saveSettings();
-      toast(`Backup ready: ${plural(info.plans, "plan")}, ${plural(info.notes, "note")}, ${plural(info.recordings, "recording")}`);
+      toast(`Backup ready: ${plural(info.plans, "plan")}, ${plural(info.notes, "note")}, ${plural(info.pages, "handwritten page")}, ${plural(info.recordings, "recording")}`);
       render();
     } catch (e) {
       if (!String(e.message || e).toLowerCase().includes("cancel")) toast("Backup failed: " + (e.message || e));
@@ -2019,7 +2497,7 @@ const actions = {
   drillNext() { drill = null; location.hash === "#/drill" ? render() : (location.hash = "#/drill"); },
   back(el) { if (el.dataset.href) location.hash = el.dataset.href; },
 };
-Object.assign(actions, planActions);
+Object.assign(actions, planActions, pageActions, syncActions);
 
 document.addEventListener("click", (e) => {
   if (e.target === $("#sheet")) return closeSheet();
@@ -2044,7 +2522,8 @@ document.addEventListener("change", async (e) => {
     try {
       const info = await restoreBackup(await el.files[0].text());
       await load();
-      toast(`Restored ${info.notes} notes and ${info.recordings} recordings`);
+      scheduleSync(2000);
+      toast(`Restored ${[plural(info.notes, "note"), plural(info.pages, "handwritten page"), plural(info.recordings, "recording")].join(", ")}`);
       location.hash = "#/today";
       render();
     } catch (err) { toast("Restore failed: " + err.message); }
@@ -2107,6 +2586,8 @@ document.addEventListener("input", (e) => {
 
 window.addEventListener("hashchange", () => {
   if (!$("#sheet").hidden) closeSheet();
+  if (viewer) closeViewer(true);
+  if (sketch) closeSketch(true);
   if (!location.hash.startsWith("#/quiz")) { clearInterval(quizTimer); if (quiz?.finished) quiz = null; }
   if (location.hash !== "#/review") ui.review = null;
   if (!location.hash.startsWith("#/drill") && drill) {
@@ -2115,8 +2596,32 @@ window.addEventListener("hashchange", () => {
   }
   render();
 });
+// Keep the field being typed in above the on-screen keyboard. With edge-to-edge
+// on Android 15 the page doesn't always shrink, so we lift sheets and scroll ourselves.
+const vv = window.visualViewport;
+const typingField = (el) => el?.matches?.("input:not([type=checkbox]):not([type=radio]):not([type=file]):not([type=range]), textarea, select, [contenteditable]");
+function keepFieldVisible() {
+  const el = document.activeElement;
+  if (!typingField(el)) return;
+  const bottom = vv ? vv.height + vv.offsetTop : innerHeight;
+  const r = el.getBoundingClientRect();
+  if (r.bottom > bottom - 16 || r.top < 8) el.scrollIntoView({ block: r.height > bottom / 2 ? "start" : "center", behavior: "smooth" });
+}
+function onViewport() {
+  const kb = vv ? Math.max(0, Math.round(innerHeight - vv.height - vv.offsetTop)) : 0;
+  document.documentElement.style.setProperty("--kb", `${kb}px`);
+  document.body.classList.toggle("kb-open", kb > 80 || (vv && vv.height < screen.height * 0.6 && typingField(document.activeElement)));
+  keepFieldVisible();
+}
+vv?.addEventListener("resize", onViewport);
+document.addEventListener("focusin", (e) => { if (typingField(e.target)) setTimeout(onViewport, 320); });
+document.addEventListener("focusout", () => setTimeout(onViewport, 120));
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && focus.running) { requestWake(); updateFocus(); }
+  if (!syncInfo.connected || !driveAvailable()) return;
+  if (document.visibilityState === "visible" && Date.now() - (syncInfo.lastSync || 0) > 2 * 60e3) runSync("resume");
+  if (document.visibilityState === "hidden" && syncTimer) runSync("pause"); // send waiting changes before Android pauses the app
 });
 
 const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -2134,4 +2639,7 @@ darkQuery?.addEventListener?.("change", applyTheme);
   applyTheme();
   render();
   loadAiKeys().then(() => { if (/^#\/(settings|new-plan|lesson)/.test(location.hash)) render(); });
+  await refreshSyncInfo();
+  if (location.hash === "#/settings") render();
+  if (syncInfo.connected && driveAvailable()) runSync("open");
 })();

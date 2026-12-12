@@ -1,6 +1,6 @@
 # Roadmap Tracker
 
-Android app for guided self-learning. It ships with the 12-week AI/ML Engineer interview roadmap (daily tasks, weekly rubric scoring, notes and journal, Saturday projects, audio recordings) and can turn any other topic into a guided plan with lessons, quizzes and spaced-repetition flashcards. Everything is backed up to Google Drive.
+Android app for guided self-learning. It ships with the 12-week AI/ML Engineer interview roadmap (daily tasks, weekly rubric scoring, notes and journal, Saturday projects, audio recordings) and can turn any other topic into a guided plan with lessons, quizzes and spaced-repetition flashcards. You can add photos and sketches of your handwritten notes, and keep everything in a Google Drive folder that syncs between phones.
 
 ## Install
 
@@ -22,6 +22,12 @@ Android app for guided self-learning. It ships with the 12-week AI/ML Engineer i
 - **API keys** are encrypted with an Android Keystore key (AES-256-GCM, `SecureKeysPlugin.java`), sent only to the provider you chose, and never included in backups.
 - **Light and dark themes** (Settings → Appearance).
 
+### Handwritten notes and Drive sync (2.1)
+
+- **Handwritten notes**: add pages from the camera, the gallery (several at once) or a finger/stylus sketch pad. Attach them to a lesson's Practice step or a roadmap day, or keep them as loose pages. Library → Handwritten notes shows them all. Tap a page for a full-screen view with pinch to zoom, double-tap, swipe between pages, rotate, rename, relink and delete. Photos are shrunk to at most 2200 px on the long side.
+- **Backup file** (Settings → Backup file): format 3 now includes handwritten pages. Older backup files (format 1 and 2) still restore; a damaged file is rejected before anything on the phone is touched.
+- **Google Drive sync** (Settings → Google Drive sync): sign in with Google once. The app keeps a **Roadmap Tracker** folder in your Drive with `roadmap-data.json` plus one file per handwritten page and recording. It syncs when the app opens, about 15 seconds after a change, when you come back to the app, when you leave it with changes not yet sent, and with **Sync now**. Each item keeps its newest change; deletions sync too. If the same note was edited on two phones between syncs, both versions are kept ("conflict copy"). The first time you connect a phone to a folder that already has data, Drive's copy wins for anything both have. Reminders, AI provider settings and API keys stay on each phone. The app uses the `drive.file` permission, so it can see only the files it created.
+
 ### AI/ML interview roadmap
 
 - **Topic guides**: every Mon–Fri topic (60 in total) opens a page with a subtopic checklist, what interviewers probe, common mistakes, and videos, docs and practice links (`src/topics/`).
@@ -36,7 +42,26 @@ Android app for guided self-learning. It ships with the 12-week AI/ML Engineer i
 - **Notes**: searchable notes with a one-tap Sunday journal template.
 - **Projects**: the 11 Saturday projects pre-filled with their briefs, plus your own. Status, repo link, results, notes and explanation audio.
 - **Audio**: record, play, rename, share and delete recordings, linked to weeks, questions or projects.
-- **Google Drive backup**: Settings → Back up to Google Drive writes one JSON file (including audio) and opens the share sheet. Choose **Drive**. To restore on a new phone, use Settings → Restore and pick the file from Drive.
+- **Backup file**: Settings → Save a backup file writes one JSON file (including audio and handwritten pages) and opens the share sheet. Choose **Drive** or any app. To restore on a new phone, use Settings → Restore and pick the file.
+
+## Google Drive sync setup (one time)
+
+Google only lets an Android app sign in when its OAuth client matches the app's package name and signing certificate. No client ID is stored in the code.
+
+1. **Use one signing key for every build.** If the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` Actions secrets are not set, CI signs with a throwaway debug key whose fingerprint changes on every run, and sign-in will fail. To make a key:
+   ```
+   keytool -genkeypair -v -keystore release.jks -alias roadmap -keyalg RSA -keysize 2048 -validity 10000
+   base64 -w0 release.jks   # paste the output into the KEYSTORE_BASE64 secret
+   ```
+   Keep `release.jks` and its passwords somewhere safe; losing them means users must reinstall.
+2. **Get the SHA-1 fingerprint**: `keytool -list -v -keystore release.jks -alias roadmap`.
+3. In [Google Cloud Console](https://console.cloud.google.com/): create a project, then **APIs & Services → Library → Google Drive API → Enable**.
+4. **OAuth consent screen** (Google Auth Platform → Branding/Audience): app name, your email, user type External. Add the scope `.../auth/drive.file`. While the app is in Testing, add your Google account under Test users, or publish the app (`drive.file` is not a sensitive scope, so no Google review is needed).
+5. **Clients → Create client → Android**: package `com.akash.roadmaptracker` and the SHA-1 from step 2.
+6. Install the new APK. **If your phone has a build signed with a different key, Android won't install over it**: first save a backup file (Settings → Backup file), uninstall, install the new APK, then restore the file. After that, updates install over the top.
+7. Settings → Google Drive sync → Connect Google Drive.
+
+If connecting shows "Google Drive isn't set up for this build of the app yet", the package name or SHA-1 in step 5 doesn't match the installed APK.
 
 ## Build
 
@@ -51,3 +76,5 @@ cd android && ./gradlew assembleDebug
 ```
 
 Roadmap content lives in `src/roadmap.json`.
+
+Tests (backup/restore round trips and the Drive merge rules, no device needed): `npm test`.

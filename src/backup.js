@@ -7,7 +7,7 @@ import { Share } from "@capacitor/share";
 import * as db from "./db.js";
 
 const BACKUP_APP_ID = "roadmap-tracker";
-const BACKUP_FORMAT_VERSION = 2; // 2 adds learning plans; version 1 files still restore.
+const BACKUP_FORMAT_VERSION = 3; // 2 added learning plans, 3 adds handwritten notes (pages). Older files still restore.
 const WRITE_CHUNK_CHARS = 512 * 1024;
 
 export function blobToBase64(blob) {
@@ -33,6 +33,12 @@ export async function buildBackup() {
     const { blob, ...meta } = r;
     packed.push({ ...meta, data: blob ? await blobToBase64(blob) : "" });
   }
+  // Handwritten pages: the image goes in as base64. The thumbnail is left out; the app remakes it.
+  const pages = [];
+  for (const p of await db.getAll("pages")) {
+    const { blob, thumb, ...meta } = p;
+    if (blob) pages.push({ ...meta, data: await blobToBase64(blob) });
+  }
   return {
     app: BACKUP_APP_ID,
     version: BACKUP_FORMAT_VERSION,
@@ -43,6 +49,7 @@ export async function buildBackup() {
     projects: await db.getAll("projects"),
     recordings: packed,
     plans: await db.getAll("plans"),
+    pages,
   };
 }
 
@@ -99,15 +106,25 @@ export async function exportBackup() {
   const data = await buildBackup();
   const text = JSON.stringify(data);
   await shareFile(backupFileName(), text, "Roadmap Tracker backup");
-  return { bytes: text.length, recordings: data.recordings.length, notes: data.notes.length, plans: data.plans.length };
+  return { bytes: text.length, recordings: data.recordings.length, notes: data.notes.length, plans: data.plans.length, pages: data.pages.length };
 }
 
 export async function restoreBackup(text) {
   const data = JSON.parse(text);
   if (data.app !== BACKUP_APP_ID) throw new Error("This file is not a Roadmap Tracker backup.");
   if (Number(data.version) > BACKUP_FORMAT_VERSION) throw new Error("This backup was made by a newer version of the app. Update the app first.");
+  // Check every page image decodes before anything on the phone is cleared.
+  const pages = [];
+  for (const p of Array.isArray(data.pages) ? data.pages : []) {
+    if (!p || !p.id || !p.data) continue;
+    const { data: b64, thumb, ...meta } = p;
+    pages.push({ ...meta, blob: base64ToBlob(b64, meta.mime || "image/jpeg") });
+  }
   // API keys live in the secure key store, not in IndexedDB, so a restore never touches them.
+  // The Google Drive connection (kv "sync") is kept too: it belongs to this phone, not to the backup.
+  const syncState = await db.get("kv", "sync");
   for (const s of db.storeNames) await db.clear(s);
+  if (syncState) await db.put("kv", syncState, "sync", { sync: true });
   await db.put("kv", data.settings || {}, "settings");
   await db.put("kv", data.progress || {}, "progress");
   for (const n of data.notes || []) await db.put("notes", n);
@@ -117,5 +134,6 @@ export async function restoreBackup(text) {
     await db.put("recordings", { ...meta, blob: b64 ? base64ToBlob(b64, meta.mime) : null });
   }
   for (const p of data.plans || []) if (p && p.id) await db.put("plans", p);
-  return { notes: (data.notes || []).length, recordings: (data.recordings || []).length, plans: (data.plans || []).length };
+  for (const p of pages) await db.put("pages", p);
+  return { notes: (data.notes || []).length, recordings: (data.recordings || []).length, plans: (data.plans || []).length, pages: pages.length };
 }

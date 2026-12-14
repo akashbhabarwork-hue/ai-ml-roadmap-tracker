@@ -14,13 +14,15 @@ import { Share } from "@capacitor/share";
 import { exportBackup, restoreBackup, shareBlob, shareFile } from "./backup.js";
 import { PROVIDERS, complete, listModels, testConnection } from "./ai.js";
 import { getKey, setKey, removeKey, maskKey } from "./secure.js";
-import { LEVELS, buildPlanPrompt, parsePlanText, parseExtras, planStats, exportablePlan, lessonExplainPrompt, lessonQuizPrompt, lessonCardsPrompt } from "./plan-schema.js";
+import { LEVELS, validatePlan, buildPlanPrompt, parsePlanText, parseExtras, planStats, exportablePlan, lessonExplainPrompt, lessonQuizPrompt, lessonCardsPrompt } from "./plan-schema.js";
 import { dueCards, grade, masteredCount } from "./srs.js";
 import { safeMd, safeMdInline } from "./md.js";
 import { scene, mascot, phaseScene } from "./illustrations.js";
 import { processImage, rotateImage, makeThumb, sketchPad } from "./pages.js";
 import { driveAvailable, syncNow, syncInteractive, connectDrive, disconnectDrive, syncState, syncStatus, onSyncStatus, signingInfo } from "./drive.js";
 import { burst } from "./confetti.js";
+import { initChat, refreshChat } from "./chat.js";
+import { BUILTIN_PLANS, builtinPlanId, builtinAction, findBuiltin, lessonsDueBy } from "./builtin-plans.js";
 
 // ---------- config ----------
 const DAY_ORDER = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -110,6 +112,7 @@ async function cheer() {
 
 function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
 function mondayOf(d) { const x = startOfDay(d); x.setDate(x.getDate() - ((x.getDay() + 6) % 7)); return x; }
+const fmtDay = (iso) => new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
 function dateKey(d = new Date()) {
   const p = (n) => String(n).padStart(2, "0");
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
@@ -157,6 +160,64 @@ async function load() {
     await saveSettings();
   }
   for (const p of state.projects) if (/^[a-z]/.test(p.title)) { p.title = cap(p.title); await db.put("projects", p, undefined, { mt: p._mt || 1 }); }
+  await dedupeBuiltins();
+}
+// A restore or a sync from another phone can bring a second copy of a built-in plan. Keep the copy
+// with the most progress and drop untouched duplicates (a copy with any progress is never removed).
+async function dedupeBuiltins() {
+  const touched = (p) => Object.keys(p.progress?.lessons || {}).length + Object.keys(p.progress?.cards || {}).length;
+  for (const e of BUILTIN_PLANS) {
+    const copies = state.plans.filter((p) => p.builtinId === e.builtinId || (!p.builtinId && p.title === e.title));
+    if (copies.length < 2) continue;
+    copies.sort((a, b) => touched(b) - touched(a) || (a.createdAt || "").localeCompare(b.createdAt || ""));
+    for (const extra of copies.slice(1)) {
+      if (touched(extra)) continue;
+      await db.remove("plans", extra.id);
+      state.plans = state.plans.filter((x) => x.id !== extra.id);
+      if (state.settings.activeTrack === extra.id) { state.settings.activeTrack = copies[0].id; await saveSettings(); }
+    }
+  }
+}
+// Plans that ship with the app: install once, upgrade in place when a newer version ships.
+async function fetchBuiltin(entry) {
+  const res = await fetch(entry.file, { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const { plan, errors } = validatePlan(await res.json());
+  if (!plan) throw new Error(errors[0] || "invalid plan");
+  return plan;
+}
+async function ensureBuiltinPlans() {
+  let changed = false;
+  state.settings.builtinPlans ||= {};
+  for (const entry of BUILTIN_PLANS) {
+    let shipped;
+    try { shipped = await fetchBuiltin(entry); } catch (e) { console.warn("built-in plan", entry.file, e); continue; }
+    const { action, plan } = builtinAction(state.plans, state.settings.builtinPlans, entry, shipped);
+    if (action === "upgrade") {
+      await db.put("plans", plan);
+      state.plans = state.plans.map((p) => (p.id === plan.id ? plan : p));
+      state.settings.builtinPlans[entry.builtinId] = shipped.version || 1;
+      changed = true;
+    } else if (action === "install") {
+      await installBuiltin(entry, shipped);
+      changed = true;
+    } else if (findBuiltin(state.plans, entry) && state.settings.builtinPlans[entry.builtinId] !== (shipped.version || 1)) {
+      state.settings.builtinPlans[entry.builtinId] = shipped.version || 1;
+      changed = true;
+    }
+  }
+  if (changed) await saveSettings();
+  return changed;
+}
+async function installBuiltin(entry, shipped) {
+  const now = new Date().toISOString();
+  const plan = { ...shipped, id: builtinPlanId(entry.builtinId), source: "built-in", createdAt: now, updatedAt: now, progress: freshPlanProgress() };
+  await db.put("plans", plan);
+  state.plans.push(plan);
+  state.settings.builtinPlans ||= {};
+  state.settings.builtinPlans[entry.builtinId] = shipped.version || 1;
+  if (!state.settings.activeTrack || state.settings.activeTrack === "roadmap") state.settings.activeTrack = plan.id;
+  return plan;
 }
 const saveSettings = () => db.put("kv", state.settings, "settings");
 const saveProgress = () => db.put("kv", state.progress, "progress");
@@ -283,9 +344,52 @@ function render() {
     document.body.classList.toggle("focus-mode", !!immersive);
     document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
     syncPlayerUi();
+    refreshChat();
     return;
   }
   location.hash = "#/today";
+}
+
+// What the floating chat sends as "the page the learner has open". Plain text, capped.
+function pageContext() {
+  const hash = location.hash || "";
+  const clip = (t, n) => (t.length > n ? `${t.slice(0, n)}\n…(cut)` : t);
+  const list = (title, xs) => (xs?.length ? `${title}:\n${xs.map((x) => `- ${x}`).join("\n")}` : "");
+  let m = hash.match(/^#\/lesson\/([\w-]+)\/([\w-]+)$/);
+  if (m) {
+    const plan = planById(m[1]);
+    const f = plan && findLesson(plan, m[2]);
+    if (!f) return null;
+    const { l } = f;
+    const sols = (l.solutions || []).map((x) => `### ${x.kind === "dsa" ? "DSA" : "Exercise"} solution: ${x.title}\n${x.approach || ""}${x.code ? `\n\`\`\`python\n${clip(x.code, 2500)}\n\`\`\`` : ""}`);
+    const text = [`Plan: ${plan.title}`, `Module: ${f.m.title}`, `Lesson: ${l.title}`, list("Objectives", l.objectives),
+      l.content ? `Lesson text:\n${clip(l.content, 7000)}` : "", list("Key points", l.keyPoints),
+      l.practice ? `Practice:\n${clip(l.practice, 2500)}` : "", l.aiNotes ? `Extra explanation:\n${clip(l.aiNotes, 2500)}` : "",
+      sols.length ? `Worked solutions shown in the app:\n${clip(sols.join("\n\n"), 7000)}` : ""].filter(Boolean).join("\n\n");
+    return { label: l.title, text };
+  }
+  m = hash.match(/^#\/track\/([\w-]+)$/);
+  if (m) {
+    const plan = planById(m[1]);
+    if (!plan) return null;
+    return { label: plan.title, text: [`Plan: ${plan.title}`, plan.summary, ...plan.modules.map((x) => `${x.title}: ${x.lessons.map((l) => l.title).join("; ")}`)].filter(Boolean).join("\n") };
+  }
+  m = hash.match(/^#\/topic\/(\d+)\.(\w{3})$/);
+  if (m) {
+    const n = Number(m[1]);
+    const t = TOPICS[`${n}.${m[2]}`];
+    const row = WEEKS[n - 1]?.days.find((d) => d.day === m[2]);
+    if (!t || !row) return null;
+    const label = `Week ${n} ${m[2]}: ${plain(row.topic)}`;
+    return { label, text: [label, `Tasks: ${plain(row.tasks)}`, list("What to cover", t.sub.map(plain)), list("What interviewers probe", t.focus.map(plain)), list("Common mistakes", t.mistakes.map(plain))].filter(Boolean).join("\n\n") };
+  }
+  m = hash.match(/^#\/week\/(\d+)$/);
+  if (m) {
+    const w = WEEKS[Number(m[1]) - 1];
+    if (!w) return null;
+    return { label: `Week ${w.week}`, text: [`Week ${w.week}`, ...w.days.map((d) => `${d.day}: ${plain(d.topic)} (${plain(d.tasks)})`)].join("\n") };
+  }
+  return null;
 }
 
 function renderOnboarding() {
@@ -910,9 +1014,13 @@ function lessonProgress(plan, lid) {
 function planPace(plan) {
   const { done, total } = planCounts(plan);
   if (total && done >= total) return { label: "Complete", tone: "mint" };
-  const days = Math.max(1, (plan.durationWeeks || 1) * 7);
-  const elapsed = Math.floor((startOfDay(new Date()) - startOfDay(new Date(plan.createdAt))) / 86400000) + 1;
-  const expected = Math.min(total, Math.ceil(total * Math.min(1, elapsed / days)));
+  let expected = lessonsDueBy(plan, dateKey());
+  if (expected === null) {
+    const days = Math.max(1, (plan.durationWeeks || 1) * 7);
+    const elapsed = Math.floor((startOfDay(new Date()) - startOfDay(new Date(plan.createdAt))) / 86400000) + 1;
+    expected = Math.min(total, Math.ceil(total * Math.min(1, elapsed / days)));
+  }
+  if (plan.startDate && dateKey() < plan.startDate && !done) return { label: `Starts ${fmtDay(plan.startDate)}`, tone: "lav" };
   const diff = done - expected;
   if (diff >= 1) return { label: `${diff} ahead`, tone: "mint" };
   if (diff >= -1) return { label: "On track", tone: "lav" };
@@ -1033,9 +1141,9 @@ function viewPlanHome(plan) {
   const pace = planPace(plan);
   const started = nx && Object.keys(lessonState(plan, nx.l.id)).length;
   const next = nx ? `<div class="card lesson-next">
-      <div class="eyebrow">${icon("book")} Up next · ${esc(nx.m.title)}</div>
+      <div class="eyebrow">${icon("book")} ${nx.l.date === dateKey() ? "Today" : nx.l.date && nx.l.date < dateKey() ? "Catch up" : "Up next"} · ${esc(nx.m.title)}</div>
       <h3>${esc(nx.l.title)}</h3>
-      <div class="meta-row"><span>${icon("timer")} ${nx.l.minutes} min</span>${nx.l.quiz.length ? `<span>${icon("bulb")} ${plural(nx.l.quiz.length, "question")}</span>` : ""}${nx.l.flashcards.length ? `<span>${icon("layers")} ${plural(nx.l.flashcards.length, "card")}</span>` : ""}</div>
+      <div class="meta-row"><span>${icon("timer")} ${nx.l.minutes} min</span>${(nx.l.solutions || []).length ? `<span>${icon("bolt")} ${plural(nx.l.solutions.length, "solution")}</span>` : ""}${nx.l.quiz.length ? `<span>${icon("bulb")} ${plural(nx.l.quiz.length, "question")}</span>` : ""}${nx.l.flashcards.length ? `<span>${icon("layers")} ${plural(nx.l.flashcards.length, "card")}</span>` : ""}</div>
       ${nx.l.objectives.length ? `<ul class="pts small">${nx.l.objectives.slice(0, 3).map((o) => `<li>${safeMdInline(o)}</li>`).join("")}</ul>` : ""}
       <a class="btn primary wide" href="#/lesson/${plan.id}/${nx.l.id}">${icon("play")} ${started ? "Continue lesson" : "Start lesson"}</a></div>`
     : `<div class="card center"><div class="art" style="width:180px;margin:0 auto">${mascot("cheer", true)}</div><h3>You finished every lesson</h3>
@@ -1070,6 +1178,8 @@ function viewLearn() {
     <div class="section-title">Tracks</div>
     ${trackRow("#/plan", "AI/ML interview roadmap", `12 weeks · ${overallPct()}% complete`, overallPct(), roadmapActive)}
     ${plans.map((p) => { const c = planCounts(p); return trackRow(`#/track/${p.id}`, esc(p.title), `${c.done}/${c.total} lessons · ${capFirst(p.level)}`, c.pct, state.settings.activeTrack === p.id); }).join("")}
+    ${BUILTIN_PLANS.filter((e) => !findBuiltin(state.plans, e)).map((e) => `<button class="card track-row add-builtin" data-action="addBuiltin" data-bid="${e.builtinId}">
+      <span class="lic c5">${icon("plus")}</span><span class="tb"><b>Add the built-in ${esc(e.title)}</b><small>Ships with the app, with worked solutions</small></span></button>`).join("")}
     <div class="section-title">Tools</div>
     <div class="lib">
       ${row("#/review", "c1", "layers", "Flashcard review", due ? `${due} due today` : "Nothing due right now")}
@@ -1197,6 +1307,24 @@ function planResRow(r) {
   return `<button class="res-row" data-action="openLink" data-url="${esc(r.url)}"><span class="bubble ${cls}">${icon(ic)}</span>
     <span class="rb"><b>${esc(r.title)}</b><small>${verb} · ${search ? "YouTube search" : esc(hostOf(r.url))}</small></span>${icon("chev")}</button>`;
 }
+// Worked solutions for a lesson's practice, each behind its own "Show solution" toggle so the
+// learner tries first.
+function solutionsCard(l, ids) {
+  const sols = l.solutions || [];
+  if (!sols.length) return "";
+  const one = (s, i) => `<details class="solution">
+      <summary><span class="sk ${s.kind}">${s.kind === "dsa" ? "DSA" : s.kind === "ml" ? "ML" : "Code"}</span><span class="st">${esc(s.title)}</span><span class="show">Show solution</span></summary>
+      <div class="sol-body">
+        ${s.approach ? `<div class="prose small">${safeMd(s.approach)}</div>` : ""}
+        ${s.complexity ? `<p class="small"><b>Complexity:</b> ${esc(s.complexity)}</p>` : ""}
+        ${s.code ? `<div class="code-wrap"><button class="btn sm copy-code" data-action="copySolution" ${ids} data-i="${i}">${icon("copy")} Copy</button><pre class="code"><code>${esc(s.code)}</code></pre></div>` : ""}
+        ${s.output ? `<div class="eyebrow">Expected output</div><pre class="code out"><code>${esc(s.output)}</code></pre>` : ""}
+        ${s.url ? `<a class="small" href="${esc(s.url)}" data-ext="1">Open the problem</a>` : ""}
+      </div></details>`;
+  return `<div class="card"><div class="eyebrow">${icon("check")} Worked solutions</div>
+    <p class="small muted">Try it yourself first. Open a solution when you're stuck or to compare.</p>
+    ${sols.map(one).join("")}</div>`;
+}
 function viewLesson(pid, lid) {
   const plan = planById(pid);
   if (!plan) return viewLearn();
@@ -1221,6 +1349,7 @@ function viewLesson(pid, lid) {
     body = `<div class="card"><div class="eyebrow">${icon("bolt")} Practice</div>
         <div class="prose">${l.practice ? safeMd(l.practice) : "<p>Explain today's idea in your own words, then apply it to one small example of your own.</p>"}</div>
         <div class="row stretch"><a class="btn" href="#/focus">${icon("timer")} Focus timer</a><button class="btn" data-action="lessonNote" ${ids}>${icon("note")} ${note ? "Open note" : "Write a note"}</button></div></div>
+      ${solutionsCard(l, ids)}
       <div class="card"><div class="eyebrow">${icon("mic")} Explain it out loud</div>
         <p class="small muted">Teaching it back is the quickest way to find the gaps. Record a two-minute explanation.</p>
         <button class="btn wide" data-action="record" data-title="${esc(l.title)} explanation" data-ltype="lesson" data-lid="${plan.id}:${l.id}">${icon("mic")} Record an explanation</button></div>
@@ -1442,6 +1571,22 @@ const planActions = {
     toast("Plan added");
     location.hash = `#/track/${plan.id}`;
   },
+  copySolution(el) {
+    const f = findLesson(planById(el.dataset.pid), el.dataset.lid);
+    const s = f?.l.solutions?.[Number(el.dataset.i)];
+    if (s?.code) copyText(s.code).then((ok) => toast(ok ? "Code copied" : "Couldn't copy"));
+  },
+  async addBuiltin(el) {
+    const entry = BUILTIN_PLANS.find((e) => e.builtinId === el.dataset.bid);
+    if (!entry) return;
+    try {
+      const plan = await installBuiltin(entry, await fetchBuiltin(entry));
+      await saveSettings();
+      cheer();
+      toast("Plan added");
+      location.hash = `#/track/${plan.id}`;
+    } catch (e) { toast("Couldn't add the plan: " + (e.message || e)); }
+  },
   // plan
   async setActive(el) {
     state.settings.activeTrack = el.dataset.id;
@@ -1492,6 +1637,7 @@ const planActions = {
     if (!confirm(`Delete “${p.title}” and its progress? This can't be undone.`)) return;
     await db.remove("plans", p.id);
     state.plans = state.plans.filter((x) => x.id !== p.id);
+    if (p.builtinId) { state.settings.builtinPlans ||= {}; state.settings.builtinPlans[p.builtinId] = "removed"; await saveSettings(); }
     if (state.settings.activeTrack === p.id) { state.settings.activeTrack = "roadmap"; await saveSettings(); }
     closeSheet();
     location.hash = "#/learn";
@@ -2545,6 +2691,7 @@ document.addEventListener("change", async (e) => {
     try {
       const info = await restoreBackup(await el.files[0].text());
       await load();
+      try { await ensureBuiltinPlans(); } catch {}
       scheduleSync(2000);
       toast(`Restored ${[plural(info.notes, "note"), plural(info.pages, "handwritten page"), plural(info.recordings, "recording")].join(", ")}`);
       location.hash = "#/today";
@@ -2661,7 +2808,16 @@ darkQuery?.addEventListener?.("change", applyTheme);
   await load();
   applyTheme();
   render();
-  loadAiKeys().then(() => { if (/^#\/(settings|new-plan|lesson)/.test(location.hash)) render(); });
+  initChat({
+    ready: () => currentAi().ready,
+    hidden: () => document.body.classList.contains("focus-mode"),
+    config: () => aiConfig(),
+    context: pageContext,
+    icon,
+    copy: (t) => copyText(t).then((ok) => toast(ok ? "Copied" : "Couldn't copy")),
+  });
+  try { if (await ensureBuiltinPlans()) render(); } catch (e) { console.warn(e); }
+  loadAiKeys().then(() => { refreshChat(); if (/^#\/(settings|new-plan|lesson)/.test(location.hash)) render(); });
   await refreshSyncInfo();
   if (location.hash === "#/settings") render();
   if (syncInfo.connected && driveAvailable()) runSync("open");

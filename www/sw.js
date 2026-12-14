@@ -3,7 +3,7 @@
 // - The app's own files: network first, so a new version shows on the next load; the cached copy when offline.
 // - Pyodide (Python) from jsDelivr: cache first. Its address has the version in it, so a cached file never goes stale.
 // - Everything else (Google Drive, AI providers, YouTube): straight to the network, never cached.
-const VERSION = "rt-2.3.0";
+const VERSION = "rt-2.4.0";
 const APP_CACHE = `${VERSION}-app`;
 const PY_CACHE = "rt-pyodide";
 const CORE = ["./", "index.html", "styles.css", "app.js", "config.js", "manifest.webmanifest", "icons/icon-192.png", "plans/ai-ml-12-week.json"];

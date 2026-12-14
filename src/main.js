@@ -23,6 +23,7 @@ import { driveAvailable, driveIsWeb, preloadWebSignIn, DRIVE_FILE_LIMIT, syncNow
 import { KINDS, MAX_FILE_BYTES, extOf, youtubeId, youtubeStart, cleanUrl, kindForUrl, kindForFile, titleFromName, fmtTime, parseTime, addMark, fmtSize, codeLang } from "./materials.js";
 import { searchEntries } from "./search.js";
 import { runCode, stopCode, warmPython, PY_PACKAGES } from "./runner.js";
+import { createEditor, editorIndent, editorInsert } from "./editor.js";
 import { burst } from "./confetti.js";
 import { initChat, refreshChat } from "./chat.js";
 import { BUILTIN_PLANS, builtinPlanId, builtinAction, findBuiltin, lessonsDueBy } from "./builtin-plans.js";
@@ -339,6 +340,33 @@ const routes = [
   [/^#\/drill(?:\/(\d+)\.(\d+))?$/, viewDrill, "", true],
 ];
 
+let lastCountRoute = "";
+// Web sidebar footer: streak and roadmap progress, always in view on desktop.
+function sideFoot() {
+  const el = document.getElementById("sideFoot");
+  if (!el || native()) return;
+  const plan = activePlan();
+  const pct = plan ? planCounts(plan).pct : overallPct();
+  el.innerHTML = `<div class="sf-row"><span class="c-flame">${icon("flame")}</span><b>${streak()}</b><span class="muted">day streak</span></div>
+    <div class="sf-name">${esc(plan ? plan.title : "AI/ML roadmap")}</div>${bar(pct)}<div class="small muted">${pct}% done</div>`;
+}
+// Numbers on Home count up once when the page opens.
+function countUp() {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
+  document.querySelectorAll("[data-count]").forEach((el) => {
+    const to = Number(el.dataset.count) || 0;
+    if (to <= 0) return;
+    const t0 = performance.now();
+    const dur = Math.min(900, 300 + to * 8);
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      el.textContent = Math.round(to * (1 - Math.pow(1 - p, 3)));
+      if (p < 1 && el.isConnected) requestAnimationFrame(step);
+    };
+    el.textContent = "0";
+    requestAnimationFrame(step);
+  });
+}
 function render() {
   const hash = location.hash || "#/today";
   if (!state.settings.startDate && !state.settings.onboarded && hash !== "#/settings") return renderOnboarding();
@@ -359,6 +387,8 @@ function render() {
     document.body.classList.toggle("wide", /^#\/(code|file)\//.test(hash));
     document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
     syncPlayerUi();
+    sideFoot();
+    if (hash !== lastCountRoute) { lastCountRoute = hash; countUp(); }
     mountView();
     refreshChat();
     return;
@@ -471,21 +501,23 @@ function viewToday() {
     }
   }
   return `${head({ title: pos.after ? "All done" : `Week ${n}`, hello, right: headRight() })}
-    ${homePills()}
-    ${trackBar("AI/ML interview roadmap")}
-    ${backupBanner()}
-    <a class="card hero ${qr ? "done-today" : ""}" href="#/quiz">
+    ${homeBody([
+      [homePills(), "none"],
+      [trackBar("AI/ML interview roadmap"), "side"],
+      [backupBanner(), "top"],
+      [`<a class="card hero ${qr ? "done-today" : ""}" href="#/quiz">
       <div class="hero-top"><h2>Daily Quiz</h2><span class="tag">5 min</span></div>
       <p>${qr ? `You scored ${qr.score}/${qr.total} today. Tap to try again.` : `${QUIZ_SIZE} questions from Weeks 1–${Math.max(1, Math.min(11, n))}.<br>Your daily challenge is waiting!`}</p>
       <div class="hero-art">${scene("quiz")}</div>
-      <span class="play ${qr ? "done" : ""}">${icon(qr ? "check" : "play")}</span></a>
-    ${task}
-    ${reviewCard()}
-    <div class="quick">
+      <span class="play ${qr ? "done" : ""}">${icon(qr ? "check" : "play")}</span></a>`, "side"],
+      [task, "main"],
+      [reviewCard(), "main"],
+      [`<div class="quick">
       <a class="qa" href="#/drill"><span class="bubble b1">${icon("mic")}</span>Mock drill</a>
       <button class="qa" data-action="newNote" data-week="${n}"><span class="bubble b2">${icon("note")}</span>Quick note</button>
       <a class="qa" href="#/week/${n}"><span class="bubble b3">${icon("plan")}</span>Full week</a>
-    </div>`;
+    </div>`, "side"],
+    ], dashStats(overallPct(), "Roadmap done"))}`;
 }
 
 function scoreHistory() {
@@ -996,7 +1028,7 @@ function viewSettings() {
       <input type="file" id="restoreInput" accept="application/json,.json" hidden>
       <p class="small muted" style="margin:10px 0 0">${syncInfo.connected ? "Restoring replaces this device's data with the file, then Drive sync adds back anything newer from your Drive folder." : "Restoring replaces everything on this device."}</p></div>
     <a class="card link-card" href="#/settings/ai"><span class="bubble b3">${icon("sparkle")}</span><span class="lt"><b>AI assistant</b><small>${currentAi().ready ? `${esc(currentAi().name)} is connected` : "Add a Gemini, OpenAI, Claude or OpenRouter key"}</small></span>${icon("chev")}</a>
-    <div class="card"><h3>Appearance</h3><div class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${(state.settings.theme || "system") === v ? "on" : ""}" data-action="theme" data-val="${v}">${l}</button>`).join("")}</div></div>
+    <div class="card"><h3>Appearance</h3><div class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${themeSetting() === v ? "on" : ""}" data-action="theme" data-val="${v}">${l}</button>`).join("")}</div></div>
     <div class="card"><h3>Daily goal</h3><p class="small muted">Minutes of study a day, from focus sessions and finished lessons.</p>
       <div class="seg">${DAILY_GOALS.map((g) => `<button class="${dailyGoal() === g ? "on" : ""}" data-action="goal" data-val="${g}">${g} min</button>`).join("")}</div></div>
     <div class="card"><h3>Study reminders</h3>
@@ -1004,7 +1036,7 @@ function viewSettings() {
     <div class="card"><h3>Schedule</h3><label class="field"><span>Week 1 starts (Monday)</span><input type="date" id="startInput" value="${esc(state.settings.startDate || "")}"></label>
       <button class="btn wide" data-action="saveStart">Save schedule</button></div>
     <a class="card" href="#/guide" style="display:flex;gap:12px;align-items:center;font-weight:600">${icon("book")} <span style="flex:1">Guide, rubric and free resources</span>${icon("chev")}</a>
-    <p class="small muted center">Roadmap Tracker 2.3 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.pages.length, "handwritten page")} · ${plural(state.recordings.length, "recording")} · ${plural(state.files.length, "material")} · ${plural(state.snippets.length, "snippet")}</p>`;
+    <p class="small muted center">Roadmap Tracker 2.4 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.pages.length, "handwritten page")} · ${plural(state.recordings.length, "recording")} · ${plural(state.files.length, "material")} · ${plural(state.snippets.length, "snippet")}</p>`;
 }
 function viewGuide() {
   return `${head({ title: "Guide", back: "#/library" })}${Object.values(roadmap.guide).map((s) => `<div class="card prose">${mdb(s)}</div>`).join("")}`;
@@ -1155,6 +1187,27 @@ function homePills() {
   return `<div class="pills"><span class="pill flame">${icon("flame")} ${streak()}-day streak</span><span class="pill xp">${icon("bolt")} ${xpTotal()} XP</span>
     <span class="pill goal ${mins >= dailyGoal() ? "met" : ""}">${icon("timer")} ${mins}/${dailyGoal()} min</span></div>`;
 }
+// Web only: big stat tiles at the top of Home, and Home split into two columns on wide screens.
+function weekMinutes() {
+  let m = 0;
+  for (let i = 0; i < 7; i++) { const d = new Date(); d.setDate(d.getDate() - i); m += studyMinutes(dateKey(d)); }
+  return m;
+}
+function dashStats(pct, pctLabel) {
+  const tile = (n, label, sub, cls = "", suffix = "") => `<div class="dstat ${cls}"><div class="dv"><span data-count="${n}">${n}</span>${suffix}</div><div class="dl">${label}</div><div class="ds">${sub}</div></div>`;
+  const mins = studyMinutes();
+  return `<div class="dash-stats">
+    ${tile(streak(), "Day streak", streak() ? "Keep it going today" : "Study today to start one", "accent")}
+    ${tile(pct, pctLabel, "Of the whole track", "", "%")}
+    ${tile(mins, "Minutes today", `Daily goal ${dailyGoal()} min`, mins >= dailyGoal() ? "met" : "")}
+    ${tile(xpTotal(), "Total XP", `${weekMinutes()} min studied this week`)}</div>`;
+}
+// parts: [html, "main" | "side" | "top"] in the order the phone app shows them.
+function homeBody(parts, stats) {
+  if (native()) return parts.map(([h]) => h).join("");
+  const pick = (slot) => parts.filter(([h, s]) => s === slot && h).map(([h]) => h).join("");
+  return `${stats}${pick("top")}<div class="dash"><div class="dash-main">${pick("main")}</div><div class="dash-side">${pick("side")}</div></div>`;
+}
 function trackBar(name) {
   if (!state.plans.length) return `<a class="track-bar" href="#/new-plan"><span class="tb-ic">${icon("sparkle")}</span><span class="tb-t"><small>New</small><b>Learn any topic with a guided plan</b></span>${icon("chev")}</a>`;
   return `<a class="track-bar" href="#/learn"><span class="tb-ic">${icon("layers")}</span><span class="tb-t"><small>Learning track</small><b>${esc(name)}</b></span><span class="sw">Switch</span></a>`;
@@ -1166,7 +1219,7 @@ function reviewCard() {
 }
 function viewNoSchedule() {
   return `${head({ title: "Home", hello: `Hi ${esc(state.settings.name || "there")} 👋`, right: headRight() })}
-    ${homePills()}
+    ${native() ? homePills() : dashStats(overallPct(), "Roadmap done")}
     <div class="card"><div class="eyebrow">${icon("plan")} 12-week AI/ML roadmap</div><h3>Pick a start date</h3>
       <p class="small muted">The roadmap is ready whenever you are. Choose the Monday that Week 1 starts.</p>
       <label class="field"><span>Week 1 starts (Monday)</span><input type="date" id="startInput" value="${dateKey(mondayOf(new Date()))}"></label>
@@ -1187,18 +1240,20 @@ function viewPlanHome(plan) {
     : `<div class="card center"><div class="art" style="width:180px;margin:0 auto">${mascot("cheer", true)}</div><h3>You finished every lesson</h3>
       <p class="small muted">Keep reviewing your flashcards${plan.capstone ? " and build the capstone project" : ""}.</p><a class="btn wide" href="#/track/${plan.id}">Open the plan</a></div>`;
   return `${head({ title: "Home", hello: `Hi ${esc(state.settings.name || "there")} 👋`, right: headRight() })}
-    ${homePills()}
-    ${backupBanner()}
-    <a class="card track-hero" href="#/track/${plan.id}">
+    ${homeBody([
+      [homePills(), "none"],
+      [backupBanner(), "top"],
+      [`<a class="card track-hero" href="#/track/${plan.id}">
       <div class="ring sm">${ring(c.pct / 100, 76, 8)}<div class="v">${c.pct}%</div></div>
-      <div class="th"><div class="eyebrow">${capFirst(plan.level)} · ${c.done}/${c.total} lessons</div><div class="tt">${esc(plan.title)}</div><span class="tag ${pace.tone}">${pace.label}</span></div>${icon("chev")}</a>
-    ${next}
-    ${reviewCard()}
-    <div class="quick">
+      <div class="th"><div class="eyebrow">${capFirst(plan.level)} · ${c.done}/${c.total} lessons</div><div class="tt">${esc(plan.title)}</div><span class="tag ${pace.tone}">${pace.label}</span></div>${icon("chev")}</a>`, "side"],
+      [next, "main"],
+      [reviewCard(), "main"],
+      [`<div class="quick">
       <a class="qa" href="#/review"><span class="bubble b1">${icon("layers")}</span>Flashcards</a>
       <a class="qa" href="#/focus"><span class="bubble b2">${icon("timer")}</span>Focus</a>
       <a class="qa" href="#/learn"><span class="bubble b3">${icon("list")}</span>All tracks</a>
-    </div>`;
+    </div>`, "side"],
+    ], dashStats(c.pct, "Track done"))}`;
 }
 
 // ----- learn tab -----
@@ -2663,14 +2718,15 @@ function viewSnippet(id) {
     ${link ? `<a class="topic-link" href="${link.href}">${icon("book")}<span>${esc(link.text)}</span>${icon("chev")}</a>` : ""}
     <div class="lab-grid">
       <div class="lab-edit">
-        <div class="code-bar"><span class="tag ${s.lang === "python" ? "mint" : "lav"}">${LANGS[s.lang]}</span><span style="flex:1"></span>
+        <div class="code-bar"><span class="tag ${s.lang === "python" ? "mint" : "lav"}">${LANGS[s.lang]}</span><span class="small muted" id="saved"></span><span style="flex:1"></span>
           <button class="btn sm ghost" data-action="labIndent" data-dir="out" aria-label="Unindent">⇤</button><button class="btn sm ghost" data-action="labIndent" data-dir="in" aria-label="Indent">⇥</button></div>
-        <textarea id="codeEditor" class="code-editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" data-input="snippet" data-field="code" data-id="${s.id}" aria-label="Code">${esc(s.code)}</textarea>
+        <div id="codeEditor" class="code-editor cm-host" data-id="${s.id}" data-lang="${s.lang}"></div>
+        <div class="sym-keys" aria-label="Symbols">${(s.lang === "python" ? [":", "(", ")", "[", "]", "=", "'", '"', "#", ".", ",", "_"] : ["{", "}", "(", ")", "[", "]", "=", ";", "'", '"', ".", "=>"]).map((k) => `<button class="sym" data-action="labKey" data-k="${esc(k)}" tabindex="-1">${esc(k)}</button>`).join("")}</div>
         <details class="stdin-box" ${s.stdin ? "open" : ""}><summary>Input for ${s.lang === "python" ? "input()" : "input()"} <span class="muted">(one line each time it's called)</span></summary>
           <textarea class="input mono" rows="3" spellcheck="false" data-input="snippet" data-field="stdin" data-id="${s.id}">${esc(s.stdin || "")}</textarea></details>
         <div class="row stretch run-row"><button class="btn primary" id="runBtn" data-action="labRun" ${ids} ${run?.running ? "disabled" : ""}>${icon("play")} Run</button>
           <button class="btn" id="stopBtn" data-action="labStop" ${ids} ${run?.running ? "" : "disabled"}>${icon("stop")} Stop</button></div>
-        ${native() ? "" : `<p class="small muted center" style="margin:6px 0 0">Ctrl+Enter runs · Tab indents</p>`}
+        ${native() ? "" : `<p class="small muted center kbd-hints" style="margin:6px 0 0"><kbd>Ctrl</kbd>+<kbd>Enter</kbd> runs · <kbd>Tab</kbd> indents · <kbd>Ctrl</kbd>+<kbd>Space</kbd> suggests · <kbd>Ctrl</kbd>+<kbd>/</kbd> comments</p>`}
       </div>
       <div class="lab-out card"><div class="row between"><div class="eyebrow" style="margin:0">${icon("list")} Output</div><button class="btn sm ghost" data-action="labClear" ${ids}>Clear</button></div>
         <p class="small muted" id="codeStatus" role="status">${esc(run?.status || (run ? "" : "Press Run to see what your code prints."))}</p>
@@ -2705,8 +2761,12 @@ function labAppend(id, m) {
 async function runSnippet(id) {
   const s = state.snippets.find((x) => x.id === id);
   if (!s) return;
-  const ed = $("#codeEditor");
-  if (ed && ed.dataset.id === id && ed.value !== s.code) { s.code = ed.value; s.updatedAt = new Date().toISOString(); await db.put("snippets", s); }
+  if (codeView && codeViewId === id) {
+    const text = codeView.state.doc.toString();
+    if (text !== s.code) { s.code = text; s.updatedAt = new Date().toISOString(); }
+    clearTimeout(saveTimer);
+    await db.put("snippets", s);
+  }
   const run = { out: "", figs: [], status: s.lang === "python" ? "Starting…" : "Running…", running: true, started: Date.now() };
   labRuns.set(id, run);
   if (location.hash === `#/code/${id}`) {
@@ -2730,38 +2790,31 @@ async function runSnippet(id) {
   markActive();
   await saveProgress();
 }
-// Small editor helpers: Tab indents, Enter keeps the indent (and adds one after ":" or "{").
-function editIndent(ta, dir) {
-  const v = ta.value;
-  const a = ta.selectionStart;
-  const b = ta.selectionEnd;
-  const lineStart = v.lastIndexOf("\n", a - 1) + 1;
-  if (dir === "in" && a === b) { ta.setRangeText("    ", a, b, "end"); return; }
-  const end = b > a && v[b - 1] === "\n" ? b - 1 : b;
-  const block = v.slice(lineStart, end);
-  const lines = block.split("\n");
-  const next = lines.map((l) => (dir === "in" ? `    ${l}` : l.replace(/^ {1,4}|^\t/, ""))).join("\n");
-  ta.setRangeText(next, lineStart, end, "select");
-  if (a === b) { const moved = next.length - block.length; const pos = Math.max(lineStart, a + moved); ta.setSelectionRange(pos, pos); }
+// The Code lab editor (CodeMirror). One at a time, made after the page is drawn.
+let codeView = null;
+let codeViewId = null;
+function mountCodeEditor(host) {
+  const s = state.snippets.find((x) => x.id === host.dataset.id);
+  if (!s) return;
+  if (codeView) codeView.destroy();
+  codeViewId = s.id;
+  codeView = createEditor(host, {
+    doc: s.code || "",
+    lang: s.lang,
+    label: `${LANGS[s.lang] || "Code"} code`,
+    onRun: () => runSnippet(s.id),
+    onChange: (text) => {
+      s.code = text;
+      s.updatedAt = new Date().toISOString();
+      clearTimeout(saveTimer);
+      const el = $("#saved");
+      if (el) el.textContent = "Saving…";
+      saveTimer = setTimeout(async () => { await db.put("snippets", s); const t = $("#saved"); if (t) t.textContent = "Saved"; }, SAVE_DELAY_MS);
+    },
+  });
 }
-function editNewline(ta, lang) {
-  const v = ta.value;
-  const a = ta.selectionStart;
-  const lineStart = v.lastIndexOf("\n", a - 1) + 1;
-  const line = v.slice(lineStart, a);
-  let ind = line.match(/^[ \t]*/)[0];
-  const t = line.trimEnd();
-  if ((lang === "python" && t.endsWith(":")) || (lang !== "python" && /[{[(]$/.test(t))) ind += "    ";
-  ta.setRangeText(`\n${ind}`, a, ta.selectionEnd, "end");
-}
-function onLabKey(e) {
-  const ta = e.target;
-  if (ta.id !== "codeEditor") return false;
-  const s = state.snippets.find((x) => x.id === ta.dataset.id);
-  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); if (s) runSnippet(s.id); return true; }
-  if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); editIndent(ta, e.shiftKey ? "out" : "in"); ta.dispatchEvent(new Event("input", { bubbles: true })); return true; }
-  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); editNewline(ta, s?.lang); ta.dispatchEvent(new Event("input", { bubbles: true })); return true; }
-  return false;
+function dropCodeEditor() {
+  if (codeView && !codeView.dom.isConnected) { codeView.destroy(); codeView = null; codeViewId = null; }
 }
 const labActions = {
   async labNew(el) {
@@ -2778,13 +2831,8 @@ const labActions = {
     labRuns.delete(el.dataset.id);
     if ($("#codeOut")) { $("#codeOut").textContent = ""; $("#codeFigs").innerHTML = ""; $("#codeStatus").textContent = ""; }
   },
-  labIndent(el) {
-    const ta = $("#codeEditor");
-    if (!ta) return;
-    ta.focus();
-    editIndent(ta, el.dataset.dir);
-    ta.dispatchEvent(new Event("input", { bubbles: true }));
-  },
+  labIndent(el) { if (codeView) editorIndent(codeView, el.dataset.dir); },
+  labKey(el) { if (codeView) editorInsert(codeView, el.dataset.k); },
   labMenu(el) {
     const s = state.snippets.find((x) => x.id === el.dataset.id);
     if (!s) return;
@@ -2908,9 +2956,13 @@ function mountView() {
   if (yt) mountYouTube(yt); else ytPlayer = null;
   const txt = document.getElementById("matText");
   if (txt) fillText(txt);
+  dropCodeEditor();
   const ed = document.getElementById("codeEditor");
-  // Start loading Python in the background while the learner reads the code, so the first Run is quicker.
-  if (ed && state.snippets.find((x) => x.id === ed.dataset.id)?.lang === "python") { try { warmPython(); } catch (e) { console.warn(e); } }
+  if (ed) {
+    try { mountCodeEditor(ed); } catch (e) { console.warn("Code editor:", e); }
+    // Start loading Python in the background while the learner reads the code, so the first Run is quicker.
+    if (ed.dataset.lang === "python") { try { warmPython(); } catch (e) { console.warn(e); } }
+  }
 }
 
 // ---------- install as an app (web) ----------
@@ -3465,7 +3517,6 @@ document.addEventListener("input", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (onLabKey(e)) return;
   const typing = typingField(document.activeElement);
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); location.hash = "#/search"; return; }
   if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); location.hash = "#/search"; return; }
@@ -3515,12 +3566,14 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && syncTimer) runSync("pause"); // send waiting changes before Android pauses the app
 });
 
+// The web version starts dark; the Android app follows the phone. Either can be changed in Profile.
+const themeSetting = () => state.settings.theme || (native() ? "system" : "dark");
 const darkQuery = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 function applyTheme() {
-  const t = state.settings.theme || "system";
+  const t = themeSetting();
   const dark = t === "dark" || (t === "system" && !!darkQuery?.matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? "#0B0B12" : "#F7F7FB");
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", dark ? (native() ? "#0B0B12" : "#0A0A0A") : "#F7F7FB");
 }
 darkQuery?.addEventListener?.("change", applyTheme);
 
@@ -3529,6 +3582,7 @@ darkQuery?.addEventListener?.("change", applyTheme);
   if (!native() && "serviceWorker" in navigator && location.protocol === "https:") {
     navigator.serviceWorker.register("sw.js").catch((e) => console.warn("Offline mode is off:", e));
   }
+  document.documentElement.classList.toggle("web", !native());
   await load();
   applyTheme();
   render();

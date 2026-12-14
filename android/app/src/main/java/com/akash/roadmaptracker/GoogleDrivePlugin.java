@@ -1,6 +1,10 @@
 package com.akash.roadmaptracker;
 
 import android.app.Activity;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
+import android.os.Build;
 
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.ActivityResultLauncher;
@@ -24,7 +28,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 
 /**
  * Google sign-in for Drive sync, using Google Identity Services' Authorization API.
@@ -94,16 +101,72 @@ public class GoogleDrivePlugin extends Plugin {
         PluginCall call = pendingCall;
         pendingCall = null;
         if (call == null) return;
-        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
-            call.reject("Google sign-in was cancelled.", "CANCELLED");
+        if (result.getData() == null) {
+            call.reject("Google sign-in closed before Drive was connected.", "CANCELLED");
             return;
         }
+        // Google sometimes reports a setup problem (for example an unregistered signing key) as a
+        // cancelled result that still carries the real status, so read it before calling it a cancel.
         try {
             AuthorizationResult auth = Identity.getAuthorizationClient(getActivity()).getAuthorizationResultFromIntent(result.getData());
             resolveToken(call, auth);
         } catch (ApiException e) {
             call.reject(describe(e), codeOf(e));
         }
+    }
+
+    /**
+     * Returns { packageName, sha1: ["AA:BB:..."] }: the certificate fingerprints this install is signed with.
+     * Google matches the app to its Android OAuth client by these, so Settings shows them for the setup steps.
+     */
+    @PluginMethod
+    public void signingInfo(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("packageName", getContext().getPackageName());
+        com.getcapacitor.JSArray list = new com.getcapacitor.JSArray();
+        for (String fp : sha1Fingerprints()) list.put(fp);
+        out.put("sha1", list);
+        out.put("debugKey", debugSigned);
+        call.resolve(out);
+    }
+
+    private boolean debugSigned = false;
+
+    @SuppressWarnings("deprecation")
+    private List<String> sha1Fingerprints() {
+        List<String> out = new ArrayList<>();
+        try {
+            PackageManager pm = getContext().getPackageManager();
+            String pkg = getContext().getPackageName();
+            Signature[] sigs;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                PackageInfo info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES);
+                sigs = info.signingInfo == null ? new Signature[0]
+                    : info.signingInfo.hasMultipleSigners() ? info.signingInfo.getApkContentsSigners() : info.signingInfo.getSigningCertificateHistory();
+            } else {
+                sigs = pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures;
+            }
+            MessageDigest md = MessageDigest.getInstance("SHA-1");
+            for (Signature sig : sigs) {
+                byte[] d = md.digest(sig.toByteArray());
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < d.length; i++) {
+                    if (i > 0) sb.append(':');
+                    sb.append(String.format("%02X", d[i]));
+                }
+                if (!out.contains(sb.toString())) out.add(sb.toString());
+                try {
+                    java.security.cert.X509Certificate cert = (java.security.cert.X509Certificate) java.security.cert.CertificateFactory
+                        .getInstance("X.509").generateCertificate(new java.io.ByteArrayInputStream(sig.toByteArray()));
+                    if (cert.getSubjectX500Principal().getName().contains("CN=Android Debug")) debugSigned = true;
+                } catch (Exception ignored) {
+                    // Not fatal: only used to explain why sign-in can't work yet.
+                }
+            }
+        } catch (Exception ignored) {
+            // Leave the list empty; the setup help still shows the package name.
+        }
+        return out;
     }
 
     private void resolveToken(PluginCall call, AuthorizationResult result) {
@@ -165,7 +228,7 @@ public class GoogleDrivePlugin extends Plugin {
         if (e instanceof ApiException) {
             int status = ((ApiException) e).getStatusCode();
             if (status == CommonStatusCodes.DEVELOPER_ERROR) {
-                return "Google Drive isn't set up for this build of the app yet (the app's signing key isn't registered with Google).";
+                return "Google doesn't recognise this build of the app yet: its signing key (SHA-1) isn't registered in your Google Cloud project.";
             }
             if (status == CommonStatusCodes.NETWORK_ERROR) return "No connection to Google. Check your internet.";
             if (status == CommonStatusCodes.CANCELED) return "Google sign-in was cancelled.";

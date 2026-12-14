@@ -1,12 +1,12 @@
 # Roadmap Tracker
 
-Android app for guided self-learning. It ships with the 12-week AI/ML Engineer interview roadmap (daily tasks, weekly rubric scoring, notes and journal, Saturday projects, audio recordings) and can turn any other topic into a guided plan with lessons, quizzes and spaced-repetition flashcards. You can add photos and sketches of your handwritten notes, and keep everything in a Google Drive folder that syncs between phones.
+Android app for guided self-learning. It ships with the 12-week Python and AI/ML interview plan (built in, starting Mon 14 Dec 2026, with a worked solution for every practice exercise), the original 12-week AI/ML Engineer interview roadmap (daily tasks, weekly rubric scoring, notes and journal, Saturday projects, audio recordings) and can turn any other topic into a guided plan with lessons, quizzes and spaced-repetition flashcards. You can add photos and sketches of your handwritten notes, and keep everything in a Google Drive folder that syncs between phones.
 
 ## Install
 
 1. Open the latest release in this repo and download `RoadmapTracker-1.0.N.apk` on your phone.
 2. Tap it. If Android asks, allow installs from your browser or Files app.
-3. Updates install over the top and keep your data, because every build is signed with the same key (stored in this repo's Actions secrets).
+3. Updates install over the top and keep your data once every build is signed with the same key, which needs the signing secrets in step 1 of [Google Drive sync setup](#google-drive-sync-setup-one-time). Until they are set, CI signs each build with a new temporary key, so an update has to be installed by backing up, uninstalling and restoring.
 
 ## Features
 
@@ -28,6 +28,12 @@ Android app for guided self-learning. It ships with the 12-week AI/ML Engineer i
 - **Backup file** (Settings → Backup file): format 3 now includes handwritten pages. Older backup files (format 1 and 2) still restore; a damaged file is rejected before anything on the phone is touched.
 - **Google Drive sync** (Settings → Google Drive sync): sign in with Google once. The app keeps a **Roadmap Tracker** folder in your Drive with `roadmap-data.json` plus one file per handwritten page and recording. It syncs when the app opens, about 15 seconds after a change, when you come back to the app, when you leave it with changes not yet sent, and with **Sync now**. Each item keeps its newest change; deletions sync too. If the same note was edited on two phones between syncs, both versions are kept ("conflict copy"). The first time you connect a phone to a folder that already has data, Drive's copy wins for anything both have. Reminders, AI provider settings and API keys stay on each phone. The app uses the `drive.file` permission, so it can see only the files it created.
 
+### Built-in study plan, worked solutions and Ask AI (2.2)
+
+- **12-week Python and AI/ML interview plan, built in**: it appears under Learn on first launch with no import, and Home tracks it by date from Mon 14 Dec 2026 ("Today", "Catch up" or "Up next"). If you imported the same plan by hand earlier, that copy is upgraded in place and keeps your progress. If you delete it, it stays deleted; Learn → **Add the built-in 12-week Python and AI/ML interview plan** brings it back. When a new app version ships an updated plan, your copy is upgraded and keeps progress, notes, AI explanations and any extra quiz questions or flashcards.
+- **Worked solutions**: each lesson's Practice step has **Show solution** panels: 60 ML solutions (runnable Python with settings as variables at the top, the approach, and the exact expected output) and 143 DSA solutions (approach, complexity, a Python solution with tests, and a link to the problem). Each code block has a Copy button.
+- **Ask AI**: once an API key is set (Settings → AI assistant), a floating **Ask AI** button opens a chat. On a lesson, topic, week or plan page it sends that page as context and shows "About: …"; elsewhere it answers general questions. The key and the chat stay on the phone and go only to the provider you chose. The button hides in focus mode and while the keyboard is open, and Android's back button closes the chat.
+
 ### AI/ML interview roadmap
 
 - **Topic guides**: every Mon–Fri topic (60 in total) opens a page with a subtopic checklist, what interviewers probe, common mistakes, and videos, docs and practice links (`src/topics/`).
@@ -48,20 +54,21 @@ Android app for guided self-learning. It ships with the 12-week AI/ML Engineer i
 
 Google only lets an Android app sign in when its OAuth client matches the app's package name and signing certificate. No client ID is stored in the code.
 
-1. **Use one signing key for every build.** If the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` Actions secrets are not set, CI signs with a throwaway debug key whose fingerprint changes on every run, and sign-in will fail. To make a key:
+1. **Use one signing key for every build.** If the `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` Actions secrets are not set, CI signs with a throwaway debug key whose fingerprint changes on every run, so Google never recognises the app and sign-in closes right after you pick your account. To make a key, run this once on your own computer (needs a JDK):
    ```
-   keytool -genkeypair -v -keystore release.jks -alias roadmap -keyalg RSA -keysize 2048 -validity 10000
-   base64 -w0 release.jks   # paste the output into the KEYSTORE_BASE64 secret
+   bash scripts/make-signing-key.sh
    ```
-   Keep `release.jks` and its passwords somewhere safe; losing them means users must reinstall.
-2. **Get the SHA-1 fingerprint**: `keytool -list -v -keystore release.jks -alias roadmap`.
+   It creates `release.jks`, writes `release.jks.b64` (paste its contents into the `KEYSTORE_BASE64` secret) and prints the other three secret values and the SHA-1. Both files are git-ignored. Keep `release.jks` and its password somewhere safe; losing them means users must reinstall.
+2. **Get the SHA-1 fingerprint**: the script prints it. After a signed build you can also read it in the workflow run's summary, or in the app under Settings → Google Drive sync → Google Cloud setup details (with a Copy button).
 3. In [Google Cloud Console](https://console.cloud.google.com/): create a project, then **APIs & Services → Library → Google Drive API → Enable**.
 4. **OAuth consent screen** (Google Auth Platform → Branding/Audience): app name, your email, user type External. Add the scope `.../auth/drive.file`. While the app is in Testing, add your Google account under Test users, or publish the app (`drive.file` is not a sensitive scope, so no Google review is needed).
 5. **Clients → Create client → Android**: package `com.akash.roadmaptracker` and the SHA-1 from step 2.
 6. Install the new APK. **If your phone has a build signed with a different key, Android won't install over it**: first save a backup file (Settings → Backup file), uninstall, install the new APK, then restore the file. After that, updates install over the top.
 7. Settings → Google Drive sync → Connect Google Drive.
 
-If connecting shows "Google Drive isn't set up for this build of the app yet", the package name or SHA-1 in step 5 doesn't match the installed APK.
+**Troubleshooting**
+- **Nothing happens after you pick your account** (the sign-in sheet closes and Drive stays disconnected): Google didn't recognise the app. The settings card now shows the reason. Check that the build is signed with your permanent key (the card warns when it isn't), that the Android client's package and SHA-1 match the values on the card, that the Drive API is enabled, and that your account is a test user.
+- **"Google Drive isn't set up for this build of the app yet"**: the package name or SHA-1 in step 5 doesn't match the installed APK.
 
 ## Build
 
@@ -77,4 +84,9 @@ cd android && ./gradlew assembleDebug
 
 Roadmap content lives in `src/roadmap.json`.
 
-Tests (backup/restore round trips and the Drive merge rules, no device needed): `npm test`.
+The built-in study plan is generated, not edited by hand:
+- Source: `scripts/plan/ai-ml-12-week-plan.json` (lesson text) and `scripts/plan/solutions/` (one Python file per solution: `ml/m{week}l{day}.py` and `dsa/<leetcode-slug>.py`). A solution file's docstring holds its title, `Approach:`, optional `Complexity:` and `Expected output:`; the rest of the file is the code shown in the app.
+- `npm run plan` rebuilds `www/plans/ai-ml-12-week.json` and fails if any solution would be dropped. Raise `version` in `scripts/plan/build-plan.mjs` when you change content, so phones upgrade their copy.
+- `npm run verify-solutions` (Python 3 with numpy, pandas, scikit-learn, scipy, statsmodels, torch, onnx, onnxruntime, lightgbm, faiss-cpu, fastapi, httpx, python-multipart, rank_bm25, shap, matplotlib, pytest and hypothesis) runs every DSA file (its tests must pass) and every ML file (its output must match `Expected output`). Four ML files need things a CI machine doesn't have (MLflow, Ultralytics with your plate model, a Hugging Face download, a traffic video) and are only compiled: `m4l2`, `m7l1`, `m8l1` and `m11l4`. A few ML solutions use stand-ins because those resources aren't available offline (for example synthetic data in place of CIFAR-10 or your own images); each one says so in its approach.
+
+Tests (backup/restore round trips, the Drive merge rules, the built-in plan and its solutions, plan upgrades and the chat message handling; no device needed): `npm test`.

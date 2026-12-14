@@ -5,7 +5,31 @@
 export const SCHEMA_ID = "learnplan/v1";
 export const LEVELS = ["beginner", "intermediate", "advanced"];
 const RESOURCE_TYPES = ["video", "article", "docs", "course", "practice", "book", "tool"];
-const LIMITS = { modules: 40, lessonsPerModule: 40, lessons: 300, quiz: 12, cards: 20, resources: 12, text: 20000 };
+const LIMITS = { modules: 40, lessonsPerModule: 40, lessons: 300, quiz: 12, cards: 20, resources: 12, text: 20000, solutions: 8, code: 12000 };
+const SOLUTION_KINDS = ["ml", "dsa", "other"];
+const isoDate = (v) => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim()) && !Number.isNaN(Date.parse(v.trim())) ? v.trim() : "");
+
+/** Worked solutions for a lesson's practice: [{ title, kind, approach, code, output, complexity, url }]. */
+export function normalizeSolutions(list, path, warnings) {
+  const out = [];
+  (Array.isArray(list) ? list : []).slice(0, LIMITS.solutions).forEach((s, i) => {
+    if (!s || typeof s !== "object") { warnings.push(`${path}[${i}] skipped: not an object`); return; }
+    const code = typeof s.code === "string" ? s.code.replace(/\r\n/g, "\n").replace(/\s+$/, "") : "";
+    const approach = str(s.approach ?? s.explanation);
+    if (!code && !approach) { warnings.push(`${path}[${i}] skipped: needs "code" or "approach"`); return; }
+    const kind = SOLUTION_KINDS.includes(str(s.kind).toLowerCase()) ? str(s.kind).toLowerCase() : "other";
+    out.push({
+      title: cap(str(s.title) || "Solution", 300),
+      kind,
+      approach: cap(approach, 4000),
+      code: cap(code, LIMITS.code),
+      output: cap(typeof s.output === "string" ? s.output.replace(/\s+$/, "") : "", 3000),
+      complexity: cap(str(s.complexity), 300),
+      url: safeUrl(s.url || ""),
+    });
+  });
+  return out;
+}
 
 const DETAIL = {
   compact: { words: "60-120", quiz: 2, cards: 2, resources: "1-2" },
@@ -253,6 +277,8 @@ export function validatePlan(raw) {
         keyPoints: strList(l.keyPoints ?? l.key_points, 15),
         resources,
         practice: cap(str(l.practice ?? l.exercise), 5000),
+        ...(isoDate(l.date) ? { date: isoDate(l.date) } : {}),
+        solutions: normalizeSolutions(l.solutions, `${lp}.solutions`, warnings),
         quiz: normalizeQuiz(l.quiz, `${lp}.quiz`, errors, warnings),
         flashcards: normalizeCards(l.flashcards, `${lp}.flashcards`, warnings),
       };
@@ -277,6 +303,9 @@ export function validatePlan(raw) {
     modules: outModules,
     capstone: normalizeProject(obj.capstone),
   };
+  if (isoDate(obj.startDate)) plan.startDate = isoDate(obj.startDate);
+  if (/^[a-z0-9-]{3,60}$/.test(str(obj.builtinId))) plan.builtinId = str(obj.builtinId);
+  if (Number.isInteger(obj.version) && obj.version > 0) plan.version = obj.version;
   const noQuiz = outModules.every((m) => m.lessons.every((l) => !l.quiz.length));
   if (noQuiz) warnings.push("No quiz questions were found. You can add some later from any lesson.");
   return { plan, errors, warnings };

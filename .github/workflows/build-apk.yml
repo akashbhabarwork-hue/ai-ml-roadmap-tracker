@@ -61,6 +61,21 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk "../RoadmapTracker-1.0.${VERSION_CODE}-debug.apk"
           fi
 
+      - name: Show the signing fingerprint (for Google Drive setup)
+        run: |
+          f=$(ls RoadmapTracker-*.apk | head -1)
+          fp=$(keytool -printcert -jarfile "$f" | grep -m1 'SHA1:' | awk '{print $2}')
+          {
+            echo "### Signing SHA-1 for the Google Drive OAuth client"
+            echo ""
+            echo "\`$fp\`"
+            echo ""
+            if [ -z "$KEYSTORE_FILE" ]; then
+              echo "This APK is signed with a temporary debug key that changes on every build, so Google sign-in can't work with it. Add the KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD secrets (see README, Google Drive sync setup)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Signing SHA-1: $fp"
+
       - uses: actions/upload-artifact@v4
         with:
           name: RoadmapTracker-apk
@@ -73,4 +88,4 @@ jobs:
         run: |
           gh release create "v1.0.${{ github.run_number }}" RoadmapTracker-*.apk \
             --title "Roadmap Tracker 1.0.${{ github.run_number }}" \
-            --notes "Install the APK on your phone. Updating keeps your data (same signing key)."
+            --notes "$( [ -n "$KEYSTORE_FILE" ] && echo 'Install the APK on your phone. Updating keeps your data (same signing key).' || echo 'Debug build signed with a temporary key: Android may refuse to install it over the previous version. Save a backup file first, uninstall, install this APK, then restore. Google Drive sync needs a permanent signing key (see README).' )"

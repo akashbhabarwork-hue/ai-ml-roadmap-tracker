@@ -104,12 +104,36 @@ function trimBase(url) {
   return String(url || "").trim().replace(/\/+$/, "");
 }
 
+const PLAN_CUT_OFF = "The answer was cut off because it was too long. Choose Compact detail or fewer weeks and try again.";
+
 /**
  * Sends one prompt and returns the text of the reply.
  * cfg: { provider, apiKey, model, baseUrl }
  * opts: { system, prompt, json (ask for JSON output), maxTokens }
  */
-export async function complete(cfg, { system = "", prompt, json = false, maxTokens = 16000 }) {
+export function complete(cfg, { system = "", prompt, json = false, maxTokens = 16000 }) {
+  return send(cfg, { system, messages: [{ role: "user", content: prompt }], json, maxTokens, cutOff: PLAN_CUT_OFF });
+}
+
+/**
+ * A conversation turn: messages is [{ role: "user" | "assistant", content }], oldest first,
+ * starting and ending with the user. Returns the reply text.
+ */
+export function chat(cfg, { system = "", messages, maxTokens = 4000 }) {
+  const clean = [];
+  for (const m of messages || []) {
+    const role = m.role === "assistant" ? "assistant" : "user";
+    const content = String(m.content || "").trim();
+    if (!content) continue;
+    if (clean.length && clean[clean.length - 1].role === role) clean[clean.length - 1].content += `\n\n${content}`;
+    else clean.push({ role, content });
+  }
+  while (clean.length && clean[0].role !== "user") clean.shift();
+  if (!clean.length || clean[clean.length - 1].role !== "user") throw new AiError("Type a question first.");
+  return send(cfg, { system, messages: clean, json: false, maxTokens, cutOff: "The answer was cut off because it was too long. Ask for a shorter answer." });
+}
+
+async function send(cfg, { system, messages, json, maxTokens, cutOff }) {
   const p = PROVIDERS[cfg.provider];
   if (!p) throw new AiError("Choose an AI provider in Settings → AI.");
   const model = (cfg.model || p.defaultModel || "").trim();
@@ -118,7 +142,7 @@ export async function complete(cfg, { system = "", prompt, json = false, maxToke
 
   if (cfg.provider === "gemini") {
     const body = {
-      contents: [{ role: "user", parts: [{ text: prompt }] }],
+      contents: messages.map((m) => ({ role: m.role === "assistant" ? "model" : "user", parts: [{ text: m.content }] })),
       generationConfig: { maxOutputTokens: Math.min(65536, Math.max(maxTokens * 2, 8192)), ...(json ? { responseMimeType: "application/json" } : {}) },
     };
     if (system) body.systemInstruction = { parts: [{ text: system }] };
@@ -132,7 +156,7 @@ export async function complete(cfg, { system = "", prompt, json = false, maxToke
     const cand = j.candidates?.[0];
     if (!cand) throw new AiError(`${p.short} returned no answer${j.promptFeedback?.blockReason ? ` (blocked: ${j.promptFeedback.blockReason})` : ""}.`);
     const text = (cand.content?.parts || []).filter((x) => !x.thought).map((x) => x.text || "").join("");
-    if (cand.finishReason === "MAX_TOKENS") throw new AiError("The answer was cut off because it was too long. Choose Compact detail or fewer weeks and try again.", "length");
+    if (cand.finishReason === "MAX_TOKENS") throw new AiError(cutOff, "length");
     if (!text) throw new AiError(`${p.short} returned an empty answer (${cand.finishReason || "unknown reason"}).`);
     return text;
   }
@@ -144,7 +168,7 @@ export async function complete(cfg, { system = "", prompt, json = false, maxToke
       "anthropic-version": "2026-10-21",
       "anthropic-dangerous-direct-browser-access": "true",
     };
-    const body = { model, max_tokens: maxTokens, messages: [{ role: "user", content: prompt }] };
+    const body = { model, max_tokens: maxTokens, messages: messages.map((m) => ({ role: m.role, content: m.content })) };
     if (system) body.system = system;
     if (CLAUDE_FALLBACK_MODELS.includes(model)) {
       headers["anthropic-beta"] = "server-side-fallback-2026-07-01";
@@ -154,7 +178,7 @@ export async function complete(cfg, { system = "", prompt, json = false, maxToke
     if (res.status !== 200) throw errorFor(res.status, res.text, p.short);
     const j = parseJson(res.text, p.short);
     if (j.stop_reason === "refusal") throw new AiError("Claude declined this request. Try rephrasing the topic.");
-    if (j.stop_reason === "max_tokens") throw new AiError("The answer was cut off because it was too long. Choose Compact detail or fewer weeks and try again.", "length");
+    if (j.stop_reason === "max_tokens") throw new AiError(cutOff, "length");
     const text = (j.content || []).filter((b) => b.type === "text").map((b) => b.text).join("");
     if (!text) throw new AiError("Claude returned an empty answer.");
     return text;
@@ -165,8 +189,7 @@ export async function complete(cfg, { system = "", prompt, json = false, maxToke
     : cfg.provider === "openrouter" ? "https://openrouter.ai/api/v1"
       : trimBase(cfg.baseUrl);
   if (!/^https?:\/\//i.test(base)) throw new AiError("Enter the server's base URL in Settings → AI, for example https://api.groq.com/openai/v1");
-  const messages = [...(system ? [{ role: "system", content: system }] : []), { role: "user", content: prompt }];
-  const body = { model, messages };
+  const body = { model, messages: [...(system ? [{ role: "system", content: system }] : []), ...messages.map((m) => ({ role: m.role, content: m.content }))] };
   if (cfg.provider === "openai") body.max_completion_tokens = maxTokens * 2;
   else body.max_tokens = maxTokens;
   if (json && cfg.provider !== "custom") body.response_format = { type: "json_object" };
@@ -178,7 +201,7 @@ export async function complete(cfg, { system = "", prompt, json = false, maxToke
   const j = parseJson(res.text, p.short);
   const choice = j.choices?.[0];
   const text = choice?.message?.content || "";
-  if (choice?.finish_reason === "length") throw new AiError("The answer was cut off because it was too long. Choose Compact detail or fewer weeks and try again.", "length");
+  if (choice?.finish_reason === "length") throw new AiError(cutOff, "length");
   if (!text) throw new AiError(`${p.short} returned an empty answer${j.error?.message ? `: ${j.error.message}` : "."}`);
   return text;
 }

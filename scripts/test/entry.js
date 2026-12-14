@@ -1,5 +1,9 @@
 import * as db from "./mock-db.js";
 import { buildBackup, restoreBackup } from "../../src/backup.js";
+import { validatePlan, normalizeSolutions } from "../../src/plan-schema.js";
+import { BUILTIN_PLANS, builtinAction, upgradePlan, lessonsDueBy, findBuiltin } from "../../src/builtin-plans.js";
+import { chat } from "../../src/ai.js";
+import shippedPlan from "../../www/plans/ai-ml-12-week.json";
 
 const bytes = (n, seed) => { const a = new Uint8Array(n); for (let i = 0; i < n; i++) a[i] = (i * 31 + seed) & 255; return a; };
 const sameBytes = async (blob, arr) => { const b = new Uint8Array(await blob.arrayBuffer()); return b.length === arr.length && b.every((v, i) => v === arr[i]); };
@@ -156,5 +160,111 @@ suites["Drive sync merge"] = {
     remote.settings.values = { a: 2, b: 1 }; // same data, keys in another order
     const r2 = mergeSnapshots(a, remote, { lastSync: 10, now: 20 });
     check("a second sync with no changes uploads nothing", !r2.changedRemote && Object.values(r2.local.put).every((x) => !x.length));
+  },
+};
+
+const tinyPlan = (version, extra = {}) => ({
+  title: "Tiny plan", builtinId: "tiny", version, startDate: "2026-12-14",
+  modules: [{ title: "Week 1", lessons: [
+    { title: "Mon", date: "2026-12-14", content: "v" + version, quiz: [{ q: "1+1?", options: ["2", "3"], answer: 0 }] },
+    { title: "Tue", date: "2026-12-15", content: "v" + version, solutions: [{ title: "s", kind: "ml", code: "print(1)" }] },
+  ] }],
+  ...extra,
+});
+
+suites["Built-in plan and solutions"] = {
+  normalizeSolutions(check) {
+    const warnings = [];
+    const out = normalizeSolutions([
+      { title: "Two Sum", kind: "DSA", approach: "Hash map", code: "x = 1\r\n", complexity: "O(n)", url: "https://leetcode.com/problems/two-sum/" },
+      { title: "Bad link", kind: "weird", approach: "Only words", url: "javascript:alert(1)" },
+      { title: "Empty" },
+      "not an object",
+    ], "s", warnings);
+    check("keeps solutions with code or an approach", out.length === 2);
+    check("lowercases a known kind and maps unknown kinds to other", out[0].kind === "dsa" && out[1].kind === "other");
+    check("normalises line endings and trims trailing space in code", out[0].code === "x = 1");
+    check("drops unsafe links", out[0].url.startsWith("https://") && out[1].url === "");
+    check("warns about each skipped entry", warnings.length === 2);
+  },
+  shippedPlanValidates(check) {
+    const { plan, errors } = validatePlan(shippedPlan);
+    check("the shipped 12-week plan validates", !!plan && !errors.length, errors.join("; "));
+    if (!plan) return;
+    const lessons = plan.modules.flatMap((m) => m.lessons);
+    const sols = lessons.flatMap((l) => l.solutions);
+    check("it has 12 weeks", plan.modules.length === 12);
+    check("it keeps its built-in id, version and start date", plan.builtinId === "ai-ml-12w" && plan.version >= 1 && plan.startDate === "2026-12-14");
+    check("every solution survives validation (60 ML, 143 DSA)", sols.filter((x) => x.kind === "ml").length === 60 && sols.filter((x) => x.kind === "dsa").length === 143);
+    check("the first lesson is dated Mon 14 Dec 2026", lessons[0].date === "2026-12-14");
+    check("lesson dates never go backwards", lessons.every((l, i) => !i || !l.date || !lessons[i - 1].date || l.date >= lessons[i - 1].date));
+    check("the plan file is listed as a built-in plan", BUILTIN_PLANS.some((b) => b.builtinId === plan.builtinId));
+  },
+  installAndRemove(check) {
+    const entry = { builtinId: "tiny", title: "Tiny plan" };
+    const shipped = validatePlan(tinyPlan(1)).plan;
+    check("installs when the phone has never had it", builtinAction([], {}, entry, shipped).action === "install");
+    check("doesn't reinstall after the user removed it", builtinAction([], { tiny: "removed" }, entry, shipped).action === "none");
+    check("doesn't reinstall after it was deleted", builtinAction([], { tiny: 1 }, entry, shipped).action === "none");
+    const installed = { ...shipped, id: "builtin-tiny" };
+    check("does nothing when the same version is installed", builtinAction([installed], { tiny: 1 }, entry, shipped).action === "none");
+    const manual = { ...shipped, builtinId: undefined, id: "imported-1" };
+    check("finds an earlier manual import by title", findBuiltin([manual], entry)?.id === "imported-1");
+    check("upgrades an earlier manual import in place", builtinAction([manual], {}, entry, shipped).action === "upgrade");
+  },
+  upgradeKeepsProgress(check) {
+    const entry = { builtinId: "tiny", title: "Tiny plan" };
+    const v1 = validatePlan(tinyPlan(1)).plan;
+    const mine = { ...v1, id: "builtin-tiny", createdAt: "2026-12-14T00:00:00Z", progress: { m1l1: { done: true } } };
+    mine.modules[0].lessons[0] = { ...mine.modules[0].lessons[0], aiNotes: "my notes", quiz: [...mine.modules[0].lessons[0].quiz, { q: "extra", options: ["a", "b"], answer: 1 }] };
+    const v2 = validatePlan(tinyPlan(2)).plan;
+    const res = builtinAction([mine], { tiny: 1 }, entry, v2);
+    check("a newer shipped version triggers an upgrade", res.action === "upgrade");
+    const up = res.plan || upgradePlan(mine, v2);
+    const l1 = up.modules[0].lessons[0];
+    check("keeps the plan id and progress", up.id === "builtin-tiny" && up.progress?.m1l1?.done === true);
+    check("takes the new lesson text and version", l1.content === "v2" && up.version === 2);
+    check("keeps the user's AI notes", l1.aiNotes === "my notes");
+    check("keeps the user's longer quiz", l1.quiz.length === 2);
+    check("brings in solutions", up.modules[0].lessons[1].solutions.length === 1);
+  },
+  lessonsDueBy(check) {
+    const plan = validatePlan(tinyPlan(1)).plan;
+    check("none due the day before the start", lessonsDueBy(plan, "2026-12-13") === 0);
+    check("one due on the first day", lessonsDueBy(plan, "2026-12-14") === 1);
+    check("all due later", lessonsDueBy(plan, "2027-01-01") === 2);
+    const undated = validatePlan({ title: "x", modules: [{ title: "w", lessons: [{ title: "a" }] }] }).plan;
+    check("null for a plan without dates", lessonsDueBy(undated, "2026-12-14") === null);
+  },
+};
+
+suites["Ask AI chat"] = {
+  async messageCleaning(check) {
+    const realFetch = globalThis.fetch;
+    let sent = null;
+    globalThis.fetch = async (url, opts) => {
+      sent = { url, body: JSON.parse(opts.body), headers: opts.headers };
+      return { status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: "Hi there" }, finish_reason: "stop" }] }) };
+    };
+    try {
+      const cfg = { provider: "custom", baseUrl: "https://llm.example.test/v1/", model: "m" };
+      const reply = await chat(cfg, { system: "Be brief.", messages: [
+        { role: "assistant", content: "Hello! Ask me anything." },
+        { role: "user", content: "What is PSI?" },
+        { role: "user", content: "  " },
+        { role: "user", content: "And KS?" },
+      ] });
+      check("returns the reply text", reply === "Hi there");
+      check("uses the base URL without a doubled slash", sent.url === "https://llm.example.test/v1/chat/completions");
+      const msgs = sent.body.messages;
+      check("puts the system prompt first", msgs[0].role === "system" && msgs[0].content === "Be brief.");
+      check("drops a leading assistant greeting and empty messages, and merges consecutive user turns",
+        msgs.length === 2 && msgs[1].role === "user" && msgs[1].content === "What is PSI?\n\nAnd KS?");
+      let threw = false;
+      try { await chat(cfg, { messages: [{ role: "assistant", content: "hi" }] }); } catch (e) { threw = /question/i.test(e.message); }
+      check("refuses to send when there is no user question", threw);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
   },
 };

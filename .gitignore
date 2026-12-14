@@ -4,3 +4,8 @@ www/app.js
 *.keystore
 .DS_Store
 www/fonts/
+*.jks.b64
+__pycache__/
+.hypothesis/
+.mypy_cache/
+.pytest_cache/

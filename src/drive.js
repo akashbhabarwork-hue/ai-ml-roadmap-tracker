@@ -268,9 +268,29 @@ function friendly(e) {
 }
 
 // ----- connect / disconnect -----
+let signing = null;
+/** { packageName, sha1: [..], debugKey } for the Google Cloud setup help. */
+export async function signingInfo() {
+  if (!signing && driveAvailable()) { try { signing = await GoogleDrive.signingInfo(); } catch { signing = {}; } }
+  return signing || {};
+}
+
 export async function connectDrive() {
   token = null;
-  await getToken(true);
+  status.phase = "Waiting for Google sign-in…";
+  status.connecting = true;
+  announce();
+  try {
+    await getToken(true);
+  } catch (e) {
+    // Keep the reason so Settings can explain it instead of looking like nothing happened.
+    await saveSyncState({ lastError: e.message || "Google sign-in didn't finish.", lastErrorCode: e.code || "SIGN_IN_FAILED", lastErrorAt: Date.now() });
+    throw e;
+  } finally {
+    status.connecting = false;
+    status.phase = "";
+    announce();
+  }
   let email = "";
   try { email = (await getJson("/about?fields=user(emailAddress)")).user?.emailAddress || ""; } catch {}
   await saveSyncState({ connected: true, email, lastSync: 0, lastError: null, connectedAt: Date.now() });

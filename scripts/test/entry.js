@@ -29,7 +29,7 @@ export const suites = {
       await seed();
       const text = JSON.stringify(await buildBackup());
       const data = JSON.parse(text);
-      check("backup is format 3", data.version === 3);
+      check("backup is format 4", data.version === 4);
       check("backup holds both handwritten pages", data.pages.length === 2);
       check("page thumbnails are left out of the backup", data.pages.every((p) => !("thumb" in p) && !("blob" in p) && typeof p.data === "string"));
       check("Drive connection is not in the backup", !text.includes("drive-folder-1"));
@@ -68,7 +68,7 @@ export const suites = {
     async refusals(check) {
       await seed();
       let msg = "";
-      try { await restoreBackup(JSON.stringify({ app: "roadmap-tracker", version: 4 })); } catch (e) { msg = e.message; }
+      try { await restoreBackup(JSON.stringify({ app: "roadmap-tracker", version: 5 })); } catch (e) { msg = e.message; }
       check("a backup from a newer app version is refused", /newer version/.test(msg));
       check("a refused backup leaves the data alone", (await db.getAll("pages")).length === 2);
       msg = "";
@@ -266,5 +266,128 @@ suites["Ask AI chat"] = {
     } finally {
       globalThis.fetch = realFetch;
     }
+  },
+};
+
+// ---------- your materials and Code lab in backups ----------
+import { BACKUP_FILE_LIMIT } from "../../src/backup.js";
+suites["Materials and code in backups"] = {
+  async filesRoundTrip(check) {
+    await seed();
+    await db.put("files", { id: "f1", title: "Lecture slides", kind: "pdf", name: "slides.pdf", mime: "application/pdf", size: 40000, stored: true,
+      blob: new Blob([bytes(40000, 3)], { type: "application/pdf" }), linkType: "day", linkId: "2.Tue", marks: [], note: "read p4" });
+    await db.put("files", { id: "f2", title: "StatQuest", kind: "youtube", url: "https://www.youtube.com/watch?v=abcdefghijk", stored: false,
+      linkType: "lesson", linkId: "pl1:l1", marks: [{ t: 95, text: "gradient" }], note: "" });
+    await db.put("snippets", { id: "s1", lang: "python", title: "Softmax", code: "print(1)", orig: "", stdin: "" });
+    const data = JSON.parse(JSON.stringify(await buildBackup()));
+    check("the backup holds files and snippets", data.files.length === 2 && data.snippets.length === 1 && data.filesLeftOut === 0);
+    check("a stored file goes in as data, a link without", typeof data.files.find((f) => f.id === "f1").data === "string" && !("data" in data.files.find((f) => f.id === "f2")));
+    check("no raw blobs in the backup", data.files.every((f) => !("blob" in f)));
+    await db.remove("files", "f1");
+    await db.remove("snippets", "s1");
+    const info = await restoreBackup(JSON.stringify(data));
+    check("restore counts files and snippets", info.files === 2 && info.snippets === 1);
+    const f1 = await db.get("files", "f1");
+    check("file bytes survive the round trip", f1 && await sameBytes(f1.blob, bytes(40000, 3)) && f1.blob.type === "application/pdf");
+    check("file details survive", f1?.linkId === "2.Tue" && f1?.note === "read p4" && (await db.get("files", "f2"))?.marks[0].t === 95);
+    check("snippet survives", (await db.get("snippets", "s1"))?.code === "print(1)");
+  },
+  async bigFiles(check) {
+    await seed();
+    const big = new Blob([new Uint8Array(BACKUP_FILE_LIMIT + 10)], { type: "video/mp4" });
+    await db.put("files", { id: "v1", title: "Long lecture", kind: "video", name: "lec.mp4", mime: "video/mp4", size: big.size, stored: true, blob: big, marks: [] });
+    const text = JSON.stringify(await buildBackup());
+    const data = JSON.parse(text);
+    check("a file over 20 MB is left out of the backup", data.filesLeftOut === 1 && !("data" in data.files[0]) && text.length < 5_000_000);
+    const info = await restoreBackup(text);
+    const v1 = await db.get("files", "v1");
+    check("restoring keeps the big file already on this device", info.files === 1 && v1?.blob?.size === big.size);
+    await db.clear("files");
+    await restoreBackup(text);
+    const v2 = await db.get("files", "v1");
+    check("on a fresh device the big file's details come back without the file", v2 && !v2.blob && v2.title === "Long lecture");
+  },
+  async olderFormats(check) {
+    await seed();
+    await db.put("files", { id: "f9", title: "x", kind: "link", url: "https://a.b/", stored: false });
+    const v3 = JSON.parse(JSON.stringify(await buildBackup()));
+    v3.version = 3;
+    delete v3.files; delete v3.snippets; delete v3.filesLeftOut;
+    const info = await restoreBackup(JSON.stringify(v3));
+    check("a version 3 backup (before materials) restores", info.files === 0 && info.snippets === 0 && info.pages === 2);
+  },
+};
+
+suites["Sync with materials and code"] = {
+  async newStores(check) {
+    const local = snap({ stores: { files: [{ id: "f1", title: "mine", _mt: 300 }], snippets: [{ id: "s1", code: "a", _mt: 100 }] } });
+    const remote = snap({ stores: { files: [{ id: "f1", title: "old", _mt: 100 }, { id: "f2", title: "from web", _mt: 200 }], snippets: [{ id: "s1", code: "b", _mt: 400 }] } });
+    const r = mergeSnapshots(local, remote, { lastSync: 50, now: 1000, newId: ids });
+    const files = Object.fromEntries(r.merged.stores.files.map((x) => [x.id, x.title]));
+    check("files merge newest first", files.f1 === "mine" && files.f2 === "from web");
+    check("snippets merge newest first", r.merged.stores.snippets[0].code === "b" && r.local.put.snippets.some((x) => x.id === "s1"));
+  },
+  async unknownStoresKept(check) {
+    const local = snap({ stores: { notes: [] } });
+    const remote = snap({ stores: { notes: [], futureThing: [{ id: "z", _mt: 5 }] }, tombs: { futureThing: { y: 9 } } });
+    const r = mergeSnapshots(local, remote, { lastSync: 1, now: 10, newId: ids });
+    check("a store from a newer app version is passed through, not dropped", r.merged.stores.futureThing?.[0]?.id === "z" && r.merged.tombs.futureThing?.y === 9);
+  },
+  async clientIdStaysLocal(check) {
+    check("the web client ID is a per-device setting", LOCAL_SETTINGS.includes("driveWebClientId"));
+  },
+};
+
+// ---------- helpers for materials, search and the code runner ----------
+import * as M from "../../src/materials.js";
+import { searchEntries } from "../../src/search.js";
+import { jsRunCore } from "../../src/runner.js";
+suites["Materials helpers"] = {
+  async youtube(check) {
+    check("watch links", M.youtubeId("https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42") === "dQw4w9WgXcQ");
+    check("short links", M.youtubeId("https://youtu.be/dQw4w9WgXcQ?t=1m5s") === "dQw4w9WgXcQ" && M.youtubeStart("https://youtu.be/dQw4w9WgXcQ?t=1m5s") === 65);
+    check("shorts and embeds", M.youtubeId("https://youtube.com/shorts/dQw4w9WgXcQ") === "dQw4w9WgXcQ" && M.youtubeId("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ") === "dQw4w9WgXcQ");
+    check("not YouTube", M.youtubeId("https://example.com/watch?v=dQw4w9WgXcQ") === "" && M.youtubeId("nonsense") === "");
+  },
+  async links(check) {
+    check("adds https", M.cleanUrl("arxiv.org/abs/1706.03762") === "https://arxiv.org/abs/1706.03762");
+    check("refuses non-web links", M.cleanUrl("javascript:alert(1)") === "" && M.cleanUrl("file:///etc/passwd") === "" && M.cleanUrl("hello") === "");
+    check("kinds from links", M.kindForUrl("https://youtu.be/dQw4w9WgXcQ") === "youtube" && M.kindForUrl("https://a.org/paper.PDF") === "pdf" && M.kindForUrl("https://a.org/x") === "link");
+    check("kinds from files", M.kindForFile("lec.mp4", "") === "video" && M.kindForFile("a.py", "text/x-python") === "code" && M.kindForFile("deck.pptx", "") === "doc" && M.kindForFile("x.png", "image/png") === "image");
+    check("titles from file names", M.titleFromName("week_3-attention.notes.pdf") === "Week 3 attention.notes");
+  },
+  async times(check) {
+    check("formats times", M.fmtTime(754) === "12:34" && M.fmtTime(3723) === "1:02:03" && M.fmtTime(5) === "0:05");
+    check("reads times", M.parseTime("12:34") === 754 && M.parseTime("1:02:03") === 3723 && M.parseTime("95") === 95 && M.parseTime("abc") === null);
+    const marks = M.addMark(M.addMark([{ t: 90, text: "b" }], 30.4, "a"), 90, "b2");
+    check("bookmarks sorted, one per second", marks.length === 2 && marks[0].t === 30 && marks[1].text === "b2");
+    check("code language from file", M.codeLang("x.py") === "python" && M.codeLang("x.mjs") === "js" && M.codeLang("x.txt") === "");
+  },
+};
+suites["Search"] = {
+  async ranking(check) {
+    const entries = [
+      { type: "Note", title: "Gradient descent notes", text: "learning rate and momentum", href: "#/note/1" },
+      { type: "Lesson", title: "Optimisers", text: "Adam builds on gradient descent with momentum", href: "#/lesson/a/b" },
+      { type: "Code", title: "Softmax", text: "import numpy as np", href: "#/code/1" },
+    ];
+    const hits = searchEntries(entries, "gradient momentum");
+    check("every word must match", hits.length === 2);
+    check("title matches rank first", hits[0].href === "#/note/1");
+    check("results carry a snippet", typeof hits[1].snippet === "string" && /momentum/i.test(hits[1].snippet));
+    check("accents and case don't matter", searchEntries([{ title: "Café", text: "" }], "CAFE").length === 1);
+    check("empty query finds nothing", searchEntries(entries, "  ").length === 0);
+  },
+};
+suites["Code lab JavaScript runner"] = {
+  async runs(check) {
+    const out = [];
+    const ok = await jsRunCore({ code: 'console.log("hi", 1 + 2); const n = input("n? "); console.log(Number(n) * 2); await Promise.resolve(); console.log({ a: 1 })', stdin: "21\n" }, (m) => out.push(m));
+    const text = out.filter((m) => m.type === "out").map((m) => m.text).join("");
+    check("prints, reads input and awaits", ok === true && text.includes("hi 3") && text.includes("42") && text.includes('"a": 1'));
+    const err = [];
+    const bad = await jsRunCore({ code: "let a = 1;\nnope();", stdin: "" }, (m) => err.push(m));
+    const etext = err.filter((m) => m.type === "err").map((m) => m.text).join("");
+    check("errors name the line", bad === false && /ReferenceError/.test(etext) && /line 2/.test(etext));
   },
 };

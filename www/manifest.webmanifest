@@ -1,0 +1,14 @@
+{
+  "name": "Roadmap Tracker",
+  "short_name": "Roadmap",
+  "description": "Guided self-learning: the 12-week AI/ML roadmap, your own plans, notes, materials and a code lab.",
+  "start_url": "./#/today",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#F7F7FB",
+  "theme_color": "#5651D4",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}

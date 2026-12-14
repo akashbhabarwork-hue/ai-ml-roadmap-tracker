@@ -11,9 +11,9 @@
 // - Settings and progress: the newest change wins, key by key. Daily activity and study minutes are combined.
 // - On the very first sync of a phone, where both sides have a value for the same setting, Drive's value wins,
 //   so a newly set-up phone doesn't overwrite the start date and name you already use.
-export const SYNC_STORES = ["notes", "projects", "recordings", "plans", "pages"];
+export const SYNC_STORES = ["notes", "projects", "recordings", "plans", "pages", "files", "snippets"];
 // Settings that belong to one phone: reminders are scheduled on the phone, AI keys stay on the phone.
-export const LOCAL_SETTINGS = ["reminder", "lastBackup", "aiProvider", "aiBaseUrl", "aiModels", "seeded"];
+export const LOCAL_SETTINGS = ["reminder", "lastBackup", "aiProvider", "aiBaseUrl", "aiModels", "seeded", "driveWebClientId"];
 const TOMB_DAYS = 120;
 
 // JSON with object keys in a fixed order, so the same data always compares equal.
@@ -122,6 +122,9 @@ export function mergeSnapshots(local, remote, opts = {}) {
     merged.stores[store] = out;
     merged.tombs[store] = tombs;
   }
+  // Stores that a newer version of the app added stay in Drive untouched, so an older copy of the app can't drop them.
+  for (const [k, v] of Object.entries(remote?.stores || {})) if (!SYNC_STORES.includes(k)) merged.stores[k] = v;
+  for (const [k, v] of Object.entries(remote?.tombs || {})) if (!SYNC_STORES.includes(k)) merged.tombs[k] = v;
   return {
     merged,
     local: { settings: localSettings, progress, put, del, tombs: merged.tombs },
@@ -133,7 +136,8 @@ export function mergeSnapshots(local, remote, opts = {}) {
 const sortById = (arr) => [...(arr || [])].sort((a, b) => String(a.id).localeCompare(String(b.id)));
 function stripVolatile(s) {
   return {
-    settings: s.settings, progress: s.progress, tombs: s.tombs,
+    settings: s.settings, progress: s.progress,
+    tombs: Object.fromEntries(SYNC_STORES.map((k) => [k, s.tombs?.[k] || {}])),
     stores: Object.fromEntries(SYNC_STORES.map((k) => [k, sortById(s.stores?.[k])])),
   };
 }

@@ -7,7 +7,10 @@ import { Share } from "@capacitor/share";
 import * as db from "./db.js";
 
 const BACKUP_APP_ID = "roadmap-tracker";
-const BACKUP_FORMAT_VERSION = 3; // 2 added learning plans, 3 adds handwritten notes (pages). Older files still restore.
+const BACKUP_FORMAT_VERSION = 4; // 2 added learning plans, 3 handwritten notes (pages), 4 your own files and Code lab snippets. Older files still restore.
+// Files you attach go in as base64 up to this size. Bigger ones keep only their details, so the backup stays a size
+// a phone can open; Google Drive sync carries the file itself.
+export const BACKUP_FILE_LIMIT = 20 * 1024 * 1024;
 const WRITE_CHUNK_CHARS = 512 * 1024;
 
 export function blobToBase64(blob) {
@@ -39,6 +42,13 @@ export async function buildBackup() {
     const { blob, thumb, ...meta } = p;
     if (blob) pages.push({ ...meta, data: await blobToBase64(blob) });
   }
+  const files = [];
+  let filesLeftOut = 0;
+  for (const f of await db.getAll("files")) {
+    const { blob, ...meta } = f;
+    if (blob && blob.size <= BACKUP_FILE_LIMIT) files.push({ ...meta, data: await blobToBase64(blob) });
+    else { if (blob) filesLeftOut++; files.push(meta); }
+  }
   return {
     app: BACKUP_APP_ID,
     version: BACKUP_FORMAT_VERSION,
@@ -50,6 +60,9 @@ export async function buildBackup() {
     recordings: packed,
     plans: await db.getAll("plans"),
     pages,
+    files,
+    filesLeftOut,
+    snippets: await db.getAll("snippets"),
   };
 }
 
@@ -106,7 +119,8 @@ export async function exportBackup() {
   const data = await buildBackup();
   const text = JSON.stringify(data);
   await shareFile(backupFileName(), text, "Roadmap Tracker backup");
-  return { bytes: text.length, recordings: data.recordings.length, notes: data.notes.length, plans: data.plans.length, pages: data.pages.length };
+  return { bytes: text.length, recordings: data.recordings.length, notes: data.notes.length, plans: data.plans.length, pages: data.pages.length,
+    files: data.files.length, filesLeftOut: data.filesLeftOut, snippets: data.snippets.length };
 }
 
 export async function restoreBackup(text) {
@@ -120,6 +134,15 @@ export async function restoreBackup(text) {
     const { data: b64, thumb, ...meta } = p;
     pages.push({ ...meta, blob: base64ToBlob(b64, meta.mime || "image/jpeg") });
   }
+  const files = [];
+  for (const f of Array.isArray(data.files) ? data.files : []) {
+    if (!f || !f.id) continue;
+    const { data: b64, ...meta } = f;
+    files.push({ ...meta, blob: b64 ? base64ToBlob(b64, meta.mime) : null });
+  }
+  // A file too big for the backup keeps its details. If this device already has it, the file stays.
+  const keepBlobs = new Map();
+  for (const f of files) if (!f.blob && f.stored) { const old = await db.get("files", f.id); if (old?.blob) keepBlobs.set(f.id, old.blob); }
   // API keys live in the secure key store, not in IndexedDB, so a restore never touches them.
   // The Google Drive connection (kv "sync") is kept too: it belongs to this phone, not to the backup.
   const syncState = await db.get("kv", "sync");
@@ -135,5 +158,8 @@ export async function restoreBackup(text) {
   }
   for (const p of data.plans || []) if (p && p.id) await db.put("plans", p);
   for (const p of pages) await db.put("pages", p);
-  return { notes: (data.notes || []).length, recordings: (data.recordings || []).length, plans: (data.plans || []).length, pages: pages.length };
+  for (const f of files) await db.put("files", { ...f, blob: f.blob || keepBlobs.get(f.id) || null });
+  for (const s of Array.isArray(data.snippets) ? data.snippets : []) if (s && s.id) await db.put("snippets", s);
+  return { notes: (data.notes || []).length, recordings: (data.recordings || []).length, plans: (data.plans || []).length, pages: pages.length,
+    files: files.length, snippets: (data.snippets || []).length };
 }

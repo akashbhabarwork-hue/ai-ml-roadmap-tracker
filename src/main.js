@@ -19,7 +19,10 @@ import { dueCards, grade, masteredCount } from "./srs.js";
 import { safeMd, safeMdInline } from "./md.js";
 import { scene, mascot, phaseScene } from "./illustrations.js";
 import { processImage, rotateImage, makeThumb, sketchPad } from "./pages.js";
-import { driveAvailable, syncNow, syncInteractive, connectDrive, disconnectDrive, syncState, syncStatus, onSyncStatus, signingInfo } from "./drive.js";
+import { driveAvailable, driveIsWeb, preloadWebSignIn, DRIVE_FILE_LIMIT, syncNow, syncInteractive, connectDrive, disconnectDrive, syncState, syncStatus, onSyncStatus, signingInfo } from "./drive.js";
+import { KINDS, MAX_FILE_BYTES, extOf, youtubeId, youtubeStart, cleanUrl, kindForUrl, kindForFile, titleFromName, fmtTime, parseTime, addMark, fmtSize, codeLang } from "./materials.js";
+import { searchEntries } from "./search.js";
+import { runCode, stopCode, warmPython, PY_PACKAGES } from "./runner.js";
 import { burst } from "./confetti.js";
 import { initChat, refreshChat } from "./chat.js";
 import { BUILTIN_PLANS, builtinPlanId, builtinAction, findBuiltin, lessonsDueBy } from "./builtin-plans.js";
@@ -58,12 +61,13 @@ const TOPIC_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
 const RES_KINDS = { doc: ["book", "Read", "b2"], video: ["play", "Watch", "b1"], practice: ["bolt", "Practise", "b3"] };
 
 // ---------- state ----------
-const state = { settings: {}, progress: {}, notes: [], projects: [], recordings: [], plans: [], pages: [] };
+const state = { settings: {}, progress: {}, notes: [], projects: [], recordings: [], plans: [], pages: [], files: [], snippets: [] };
 const ui = {
   planFilter: "all", notesQuery: "", notesWeek: "all", projFilter: "all", audioFilter: "all",
   newPlan: { topic: "", goal: "", level: "beginner", weeks: 4, daysPerWeek: 5, minutesPerDay: 40, detail: "standard", style: "balanced", background: "" },
   importText: "", importResult: null, importSource: null,
   lessonStep: {}, lessonQuiz: {}, review: null, helper: null, aiProvider: null, aiModelList: {},
+  matFilter: "all", searchQuery: "",
 };
 let lastRoute = "";
 let saveTimer = null;
@@ -145,8 +149,13 @@ async function load() {
   state.recordings = await db.getAll("recordings");
   state.plans = await db.getAll("plans");
   state.pages = await db.getAll("pages");
+  state.files = await db.getAll("files");
+  state.snippets = await db.getAll("snippets");
   pageUrls.forEach((h) => URL.revokeObjectURL(h.url));
   pageUrls.clear();
+  fileUrls.forEach((u) => URL.revokeObjectURL(u));
+  fileUrls.clear();
+  searchIndex = null;
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
   if (!state.settings.seeded) {
     for (const w of WEEKS) {
@@ -278,7 +287,7 @@ function head({ title, hello, back, right = "" }) {
   return `<div class="head">${back ? `<a class="circle" href="${back}" aria-label="Back">${icon("back")}</a>` : ""}
     <div class="titles">${hello ? `<div class="hello">${hello}</div>` : ""}<h1>${title}</h1></div>${right}</div>`;
 }
-const headRight = () => `<button class="circle" data-action="reminders" aria-label="Reminders">${icon("bell")}${state.settings.reminder?.on ? '<span class="dot"></span>' : ""}</button>
+const headRight = () => `<a class="circle" href="#/search" aria-label="Search">${icon("search")}</a><button class="circle" data-action="reminders" aria-label="Reminders">${icon("bell")}${state.settings.reminder?.on ? '<span class="dot"></span>' : ""}</button>
   <a class="circle dark" href="#/settings" aria-label="Profile and settings">${esc(initial())}</a>`;
 const tick = (on, attrs = "", size = "") => `<button class="tick ${size} ${on ? "on" : ""}" ${attrs} aria-pressed="${on}">${icon("check")}</button>`;
 function checkRow(key, label) {
@@ -318,6 +327,11 @@ const routes = [
   [/^#\/projects$/, viewProjects, "library"],
   [/^#\/project\/(.+)$/, viewProject, "library"],
   [/^#\/audio$/, viewAudio, "library"],
+  [/^#\/materials$/, viewMaterials, "library"],
+  [/^#\/file\/(.+)$/, viewFile, "library"],
+  [/^#\/search$/, viewSearch, "library"],
+  [/^#\/code$/, viewCode, "code"],
+  [/^#\/code\/(.+)$/, viewSnippet, "code"],
   [/^#\/settings$/, viewSettings, "profile"],
   [/^#\/guide$/, viewGuide, "profile"],
   [/^#\/quiz$/, viewQuiz, "", true],
@@ -342,8 +356,10 @@ function render() {
     }
     lastRoute = hash;
     document.body.classList.toggle("focus-mode", !!immersive);
+    document.body.classList.toggle("wide", /^#\/(code|file)\//.test(hash));
     document.querySelectorAll(".tabbar a").forEach((a) => a.classList.toggle("active", a.dataset.tab === tab));
     syncPlayerUi();
+    mountView();
     refreshChat();
     return;
   }
@@ -382,6 +398,26 @@ function pageContext() {
     if (!t || !row) return null;
     const label = `Week ${n} ${m[2]}: ${plain(row.topic)}`;
     return { label, text: [label, `Tasks: ${plain(row.tasks)}`, list("What to cover", t.sub.map(plain)), list("What interviewers probe", t.focus.map(plain)), list("Common mistakes", t.mistakes.map(plain))].filter(Boolean).join("\n\n") };
+  }
+  m = hash.match(/^#\/code\/(.+)$/);
+  if (m) {
+    const s = state.snippets.find((x) => x.id === m[1]);
+    if (!s) return null;
+    const ed = document.getElementById("codeEditor");
+    const code = ed && ed.dataset.id === s.id ? ed.value : s.code;
+    const run = labRuns.get(s.id);
+    const link = topicLink(s.linkType, s.linkId);
+    return { label: s.title, text: [`Code lab (${LANGS[s.lang]}): ${s.title}`, link ? `Linked to: ${link.text}` : "",
+      `Code:\n\`\`\`${s.lang === "python" ? "python" : "javascript"}\n${clip(code || "", 8000)}\n\`\`\``,
+      run ? `Last run output${run.ok === false ? " (it ended with an error)" : ""}:\n${clip(run.out || "(nothing printed)", 4000)}` : "Not run yet."].filter(Boolean).join("\n\n") };
+  }
+  m = hash.match(/^#\/file\/(.+)$/);
+  if (m) {
+    const f = state.files.find((x) => x.id === m[1]);
+    if (!f) return null;
+    const link = topicLink(f.linkType, f.linkId);
+    return { label: f.title, text: [`${KINDS[f.kind]?.label || "File"}: ${f.title}`, f.url ? `Link: ${f.url}` : f.name ? `File: ${f.name}` : "", link ? `Linked to: ${link.text}` : "",
+      f.marks?.length ? `Bookmarks:\n${f.marks.map((x) => `- ${fmtTime(x.t)} ${x.text || ""}`).join("\n")}` : "", f.note ? `The learner's notes:\n${clip(f.note, 4000)}` : ""].filter(Boolean).join("\n\n") };
   }
   m = hash.match(/^#\/week\/(\d+)$/);
   if (m) {
@@ -616,8 +652,9 @@ function viewTopic(numStr, day) {
       <div class="eyebrow">${icon("timer")} ${DAY_NAMES[day]} · 40 min</div>
       <div class="task-top"><div class="t">${mdi(row.topic)}</div>${tick(state.progress[key], `data-action="toggle" data-key="${key}"`)}</div>
       <div class="tasks">${mdi(row.tasks)}</div>
-      <div class="row stretch"><button class="btn" data-action="topicNote" data-week="${n}" data-day="${day}">${icon("note")} Topic note</button><a class="btn dark" href="#/focus">${icon("timer")} Focus</a></div>
+      <div class="row stretch"><button class="btn" data-action="topicNote" data-week="${n}" data-day="${day}">${icon("note")} Note</button><button class="btn" data-action="labFor" data-ltype="day" data-lid="${n}.${day}">${icon("code")} Code</button><a class="btn dark" href="#/focus">${icon("timer")} Focus</a></div>
     </div>
+    ${materialsCard("day", `${n}.${day}`)}
     ${pagesCard("day", `${n}.${day}`)}
     <div class="card"><div class="row between"><div class="eyebrow" style="margin:0">${icon("list")} What to cover</div><span class="tag ${done === t.sub.length ? "mint" : "lav"}">${done}/${t.sub.length}</span></div>
       ${bar((done / t.sub.length) * 100)}
@@ -950,13 +987,14 @@ function viewSettings() {
       <div style="flex:1"><input class="title-input" style="font-size:22px" placeholder="Your name" value="${esc(state.settings.name || "")}" data-input="setting" data-field="name">
       <div class="small muted">${xpTotal()} XP · ${streak()}-day streak · ${overallPct()}% of roadmap</div></div></div>
     ${driveCard()}
+    ${installCard()}
     <div class="card"><h3>Backup file</h3>
-      <p class="small muted">One file with progress, learning plans, notes, projects, handwritten pages and every recording. In the share sheet choose <b>Drive</b> or any app to keep it. API keys are never included.</p>
+      <p class="small muted">One file with progress, learning plans, notes, projects, handwritten pages, recordings, your materials and your code. ${native() ? "In the share sheet choose <b>Drive</b> or any app to keep it." : "It downloads to this computer."} Files over 20 MB are listed but left out to keep the backup small; Drive sync carries them. API keys are never included.</p>
       <p class="small">${last ? `Last backup ${fmtDateTime(last)}` : "No backup yet."}</p>
       <div class="stack"><button class="btn dark wide" data-action="backup">${icon("cloud")} Save a backup file</button>
       <button class="btn wide" data-action="restore">Restore from a backup file</button></div>
       <input type="file" id="restoreInput" accept="application/json,.json" hidden>
-      <p class="small muted" style="margin:10px 0 0">${syncInfo.connected ? "Restoring replaces this phone's data with the file, then Drive sync adds back anything newer from your Drive folder." : "Restoring replaces everything on this phone."}</p></div>
+      <p class="small muted" style="margin:10px 0 0">${syncInfo.connected ? "Restoring replaces this device's data with the file, then Drive sync adds back anything newer from your Drive folder." : "Restoring replaces everything on this device."}</p></div>
     <a class="card link-card" href="#/settings/ai"><span class="bubble b3">${icon("sparkle")}</span><span class="lt"><b>AI assistant</b><small>${currentAi().ready ? `${esc(currentAi().name)} is connected` : "Add a Gemini, OpenAI, Claude or OpenRouter key"}</small></span>${icon("chev")}</a>
     <div class="card"><h3>Appearance</h3><div class="seg">${[["system", "System"], ["light", "Light"], ["dark", "Dark"]].map(([v, l]) => `<button class="${(state.settings.theme || "system") === v ? "on" : ""}" data-action="theme" data-val="${v}">${l}</button>`).join("")}</div></div>
     <div class="card"><h3>Daily goal</h3><p class="small muted">Minutes of study a day, from focus sessions and finished lessons.</p>
@@ -966,7 +1004,7 @@ function viewSettings() {
     <div class="card"><h3>Schedule</h3><label class="field"><span>Week 1 starts (Monday)</span><input type="date" id="startInput" value="${esc(state.settings.startDate || "")}"></label>
       <button class="btn wide" data-action="saveStart">Save schedule</button></div>
     <a class="card" href="#/guide" style="display:flex;gap:12px;align-items:center;font-weight:600">${icon("book")} <span style="flex:1">Guide, rubric and free resources</span>${icon("chev")}</a>
-    <p class="small muted center">Roadmap Tracker 2.1 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.pages.length, "handwritten page")} · ${plural(state.recordings.length, "recording")}</p>`;
+    <p class="small muted center">Roadmap Tracker 2.3 · ${plural(state.plans.length, "plan")} · ${plural(state.notes.length, "note")} · ${plural(state.pages.length, "handwritten page")} · ${plural(state.recordings.length, "recording")} · ${plural(state.files.length, "material")} · ${plural(state.snippets.length, "snippet")}</p>`;
 }
 function viewGuide() {
   return `${head({ title: "Guide", back: "#/library" })}${Object.values(roadmap.guide).map((s) => `<div class="card prose">${mdb(s)}</div>`).join("")}`;
@@ -1173,7 +1211,7 @@ function viewLearn() {
     <div class="ring xs">${ring(pct / 100, 52, 6)}<div class="v">${pct}%</div></div>
     <span class="tb"><b>${title}</b><small>${sub}</small></span>${active ? `<span class="tag lav">On Home</span>` : icon("chev")}</a>`;
   const plans = [...state.plans].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
-  return `${head({ title: "Learn", hello: "Your tracks and tools" })}
+  return `${head({ title: "Learn", hello: "Your tracks and tools", right: `<a class="circle" href="#/search" aria-label="Search">${icon("search")}</a>` })}
     <a class="card cta-card" href="#/new-plan"><span class="cta-ic">${icon("sparkle")}</span><span class="cb"><b>New learning plan</b><small>Any topic. AI writes the lessons, quizzes and flashcards.</small></span>${icon("arrow")}</a>
     <div class="section-title">Tracks</div>
     ${trackRow("#/plan", "AI/ML interview roadmap", `12 weeks · ${overallPct()}% complete`, overallPct(), roadmapActive)}
@@ -1184,6 +1222,8 @@ function viewLearn() {
     <div class="lib">
       ${row("#/review", "c1", "layers", "Flashcard review", due ? `${due} due today` : "Nothing due right now")}
       ${row("#/import", "c5", "upload", "Import a plan", "Paste an AI answer or open a plan file")}
+      ${row("#/materials", "c1", "play", "Your materials", state.files.length ? plural(state.files.length, "item") : "Your videos, PDFs, slides and links")}
+      ${row("#/code", "c3", "code", "Code lab", state.snippets.length ? plural(state.snippets.length, "snippet") : "Run Python and JavaScript")}
       ${row("#/notes", "c2", "note", "Notes", plural(state.notes.length, "note"))}
       ${row("#/pages", "c4", "pen", "Handwritten notes", state.pages.length ? plural(state.pages.length, "page") : "Photos and sketches of your notes")}
       ${row("#/projects", "c3", "box", "Projects", `${done} of ${state.projects.length} done`)}
@@ -1317,7 +1357,8 @@ function solutionsCard(l, ids) {
       <div class="sol-body">
         ${s.approach ? `<div class="prose small">${safeMd(s.approach)}</div>` : ""}
         ${s.complexity ? `<p class="small"><b>Complexity:</b> ${esc(s.complexity)}</p>` : ""}
-        ${s.code ? `<div class="code-wrap"><button class="btn sm copy-code" data-action="copySolution" ${ids} data-i="${i}">${icon("copy")} Copy</button><pre class="code"><code>${esc(s.code)}</code></pre></div>` : ""}
+        ${s.code ? `<div class="code-wrap"><button class="btn sm copy-code" data-action="copySolution" ${ids} data-i="${i}">${icon("copy")} Copy</button><pre class="code"><code>${esc(s.code)}</code></pre></div>
+        <button class="btn sm dark run-lab" data-action="solutionLab" ${ids} data-i="${i}">${icon("play")} Run in Code lab</button>` : ""}
         ${s.output ? `<div class="eyebrow">Expected output</div><pre class="code out"><code>${esc(s.output)}</code></pre>` : ""}
         ${s.url ? `<a class="small" href="${esc(s.url)}" data-ext="1">Open the problem</a>` : ""}
       </div></details>`;
@@ -1343,12 +1384,14 @@ function viewLesson(pid, lid) {
         <button class="btn sm ai-btn" data-action="aiHelp" data-kind="explain" ${ids}>${icon("sparkle")} ${l.aiNotes ? "Explain it another way" : "Explain it more deeply"}</button></div>
       ${l.aiNotes ? `<div class="card prose ai-notes"><div class="eyebrow">${icon("sparkle")} Deeper explanation</div>${safeMd(l.aiNotes)}</div>` : ""}
       ${l.keyPoints.length ? `<div class="card focus-card"><div class="eyebrow">${icon("star")} Key points</div><ul class="pts">${l.keyPoints.map((k) => `<li>${safeMdInline(k)}</li>`).join("")}</ul></div>` : ""}
-      ${l.resources.length ? `<div class="card"><div class="eyebrow">${icon("play")} Go deeper</div>${l.resources.map(planResRow).join("")}</div>` : ""}`;
+      ${l.resources.length ? `<div class="card"><div class="eyebrow">${icon("play")} Go deeper</div>${l.resources.map(planResRow).join("")}</div>` : ""}
+      ${materialsCard("lesson", `${plan.id}:${l.id}`)}`;
   } else if (step === "practice") {
     const note = state.notes.find((n) => n.topicKey === `plan:${plan.id}:${l.id}`);
     body = `<div class="card"><div class="eyebrow">${icon("bolt")} Practice</div>
         <div class="prose">${l.practice ? safeMd(l.practice) : "<p>Explain today's idea in your own words, then apply it to one small example of your own.</p>"}</div>
-        <div class="row stretch"><a class="btn" href="#/focus">${icon("timer")} Focus timer</a><button class="btn" data-action="lessonNote" ${ids}>${icon("note")} ${note ? "Open note" : "Write a note"}</button></div></div>
+        <div class="row stretch"><a class="btn" href="#/focus">${icon("timer")} Focus</a><button class="btn" data-action="lessonNote" ${ids}>${icon("note")} ${note ? "Open note" : "Note"}</button></div>
+        <button class="btn wide primary lab-btn" data-action="labFor" data-ltype="lesson" data-lid="${plan.id}:${l.id}">${icon("code")} Practise in Code lab</button></div>
       ${solutionsCard(l, ids)}
       <div class="card"><div class="eyebrow">${icon("mic")} Explain it out loud</div>
         <p class="small muted">Teaching it back is the quickest way to find the gaps. Record a two-minute explanation.</p>
@@ -2183,7 +2226,7 @@ async function runSync(reason) {
     const r = await syncNow(reason);
     await refreshSyncInfo();
     if (r && !r.skipped && (r.applied || r.firstSync)) { await load(); applyTheme(); }
-    if (!editing()) render();
+    if (!editing() && !mediaPlaying() && !labRunning()) render();
     if (r?.conflicts) toast(r.conflicts === 1 ? "A note changed on two phones, so both versions are kept" : `${r.conflicts} notes changed on two phones, so both versions are kept`);
     else if (reason === "manual") toast(r?.waiting ? "Synced. Some pages from another phone are still uploading." : "Synced with Google Drive");
     return r;
@@ -2202,7 +2245,19 @@ db.onChange(() => scheduleSync());
 
 let signInfo = null;
 const SIGN_IN_PROBLEMS = ["SETUP_NEEDED", "CANCELLED", "SIGN_IN_FAILED", "NO_TOKEN", "NEEDS_SIGN_IN"];
+function driveSetupHelpWeb(open) {
+  const si = signInfo || {};
+  const origin = si.origin || location.origin;
+  return `<details class="setup-box" ${open ? "open" : ""}><summary>Google Cloud setup details</summary>
+    <p class="small">In the web version, Google signs you in with a <b>Web application</b> OAuth client (the Android client doesn't work here). In Google Cloud: Credentials, Create credentials, OAuth client ID, type Web application, and add this site under Authorized JavaScript origins. The Drive API and the test users are the same as for the Android app.</p>
+    <div class="kv"><span>This site's origin</span><code>${esc(origin)}</code></div>
+    <button class="btn sm" data-action="copyText" data-v="${esc(origin)}">${icon("copy")} Copy origin</button>
+    <label class="field" style="margin-top:12px"><span>Web client ID</span><input class="input mono" placeholder="1234-abc.apps.googleusercontent.com" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(state.settings.driveWebClientId || "")}" data-input="setting" data-field="driveWebClientId"></label>
+    <p class="small muted" style="margin:6px 0 0">${si.clientId && !state.settings.driveWebClientId ? "This site already has a client ID built in. Paste one here only to use a different one." : "Paste the client ID here, or set it once for the whole site as described in the README."} Client IDs aren't secret.</p>
+  </details>`;
+}
 function driveSetupHelp(open) {
+  if (driveIsWeb()) return driveSetupHelpWeb(open);
   const si = signInfo || {};
   const sha = (si.sha1 || [])[0] || "";
   const debug = si.debugKey
@@ -2220,30 +2275,671 @@ function driveCard() {
       <p class="small muted" style="margin:0">Sync works in the Android app. Here, use a backup file.</p></div></div></div>`;
   }
   if (!signInfo) signingInfo().then((v) => { signInfo = v; if (location.hash === "#/settings" && !editing()) render(); });
+  if (driveIsWeb()) preloadWebSignIn();
   const s = syncInfo;
   const st = syncStatus();
   const problem = SIGN_IN_PROBLEMS.includes(s.lastErrorCode) || String(s.lastErrorCode || "").startsWith("API_");
   const errBox = s.lastError && (problem || !s.connected)
-    ? `<div class="sync-warn">${icon("x")}<span>${esc(s.lastErrorCode === "CANCELLED" ? "Google sign-in closed before Drive was connected. If it closed by itself after you picked your account, Google doesn't recognise this build yet: check the setup details below." : s.lastError)}</span></div>` : "";
+    ? `<div class="sync-warn">${icon("x")}<span>${esc(s.lastErrorCode === "CANCELLED" && !driveIsWeb() ? "Google sign-in closed before Drive was connected. If it closed by itself after you picked your account, Google doesn't recognise this build yet: check the setup details below." : s.lastError)}</span></div>` : "";
   if (!s.connected) {
     return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic">${icon("drive")}</span><div><h3>Google Drive sync</h3>
-      <p class="small muted" style="margin:0">Keeps your progress, notes, handwritten pages, plans and recordings in a <b>Roadmap Tracker</b> folder in your Drive, and in step on every phone you use.</p></div></div>
+      <p class="small muted" style="margin:0">Keeps your progress, notes, handwritten pages, plans, recordings, materials and code in a <b>Roadmap Tracker</b> folder in your Drive, and in step on your phone and the web version.</p></div></div>
       ${errBox}
       ${st.connecting ? `<p class="sync-line" id="syncLine" role="status">${esc(st.phase || "Waiting for Google sign-in…")}</p>` : ""}
       <button class="btn dark wide" data-action="driveConnect" ${st.connecting ? "disabled" : ""}>${icon("drive")} Connect Google Drive</button>
       <p class="small muted" style="margin:10px 0">The app can see only the files it makes in that folder, nothing else in your Drive.</p>
-      ${driveSetupHelp(!!errBox)}</div>`;
+      ${driveSetupHelp(!!errBox || (driveIsWeb() && signInfo && !signInfo.clientId))}</div>`;
   }
   const err = !st.running && s.lastError;
   const line = st.running ? st.phase || "Syncing…" : err ? s.lastError : s.lastSync ? `Synced ${agoText(s.lastSync)}` : "Not synced yet";
   return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic on">${icon("drive")}</span><div><h3>Google Drive sync</h3>
       <p class="small muted" style="margin:0">${s.email ? `${esc(s.email)} · ` : ""}folder <b>Roadmap Tracker</b></p></div></div>
     <p class="sync-line ${err ? "err" : ""}" id="syncLine" role="status">${esc(line)}</p>
-    ${s.waiting ? `<p class="small muted">${plural(s.waiting, "file")} from another phone ${s.waiting === 1 ? "is" : "are"} still on the way.</p>` : ""}
+    ${s.waiting ? `<p class="small muted">${plural(s.waiting, "file")} from another device ${s.waiting === 1 ? "is" : "are"} still on the way.</p>` : ""}
     <div class="row stretch"><button class="btn dark" data-action="driveSync" ${st.running ? "disabled" : ""}>${icon("sync")} Sync now</button><button class="btn" data-action="driveDisconnect">Disconnect</button></div>
-    <p class="small muted" style="margin:10px 0 0">Syncs when you open the app and shortly after each change.</p>
+    <p class="small muted" style="margin:10px 0 0">Syncs when you open the app and shortly after each change.${driveIsWeb() ? " In a browser, Google asks you to sign in again after about an hour; Sync now does that." : ""}</p>
     ${problem ? driveSetupHelp(true) : ""}</div>`;
 }
+// ---------- your materials (videos, documents, links attached to a day or lesson) ----------
+const fileUrls = new Map();
+function fileUrl(f) {
+  if (!f?.blob) return "";
+  let u = fileUrls.get(f.id);
+  if (!u) { u = URL.createObjectURL(f.blob); fileUrls.set(f.id, u); }
+  return u;
+}
+const topicKeyFor = (type, id) => (type === "lesson" ? `plan:${id}` : id);
+const materialsFor = (type, id) => state.files.filter((f) => f.linkType === type && f.linkId === id)
+  .sort((a, b) => (a.createdAt || "").localeCompare(b.createdAt || ""));
+const linkedNotes = (type, id) => state.notes.filter((n) => n.topicKey === topicKeyFor(type, id));
+function topicLink(type, id) {
+  if (type === "day") {
+    const [n, day] = id.split(".");
+    const row = WEEKS[Number(n) - 1]?.days.find((d) => d.day === day);
+    return row ? { text: `Week ${n} · ${day}: ${plain(row.topic).split(/[;.]/)[0].slice(0, 60)}`, href: TOPICS[id] ? `#/topic/${id}` : `#/week/${n}` } : null;
+  }
+  if (type === "lesson") {
+    const [pid, lid] = id.split(":");
+    const plan = planById(pid);
+    const f = plan && findLesson(plan, lid);
+    return f ? { text: `${plan.title} · ${f.l.title}`, href: `#/lesson/${pid}/${lid}` } : null;
+  }
+  return null;
+}
+function materialSub(f) {
+  const k = KINDS[f.kind] || KINDS.other;
+  const where = f.stored ? (f.size ? fmtSize(f.size) : "") : f.url ? hostOf(f.url) : "";
+  const missing = f.stored && !f.blob ? (f.localOnly ? "on another device" : "not on this device yet") : "";
+  return [k.label, where, f.marks?.length ? plural(f.marks.length, "bookmark") : "", missing].filter(Boolean).join(" · ");
+}
+function materialRow(f) {
+  const k = KINDS[f.kind] || KINDS.other;
+  return `<a class="res-row" href="#/file/${f.id}"><span class="bubble ${k.cls}">${icon(k.icon)}</span>
+    <span class="rb"><b>${esc(f.title)}</b><small>${esc(materialSub(f))}</small></span>${icon("chev")}</a>`;
+}
+const noteRow = (n) => `<a class="res-row" href="#/note/${n.id}"><span class="bubble b2">${icon("note")}</span>
+  <span class="rb"><b>${esc(n.title || "Untitled note")}</b><small>Note${n.body ? ` · ${esc(n.body.replace(/\s+/g, " ").slice(0, 70))}` : ""}</small></span>${icon("chev")}</a>`;
+function materialsCard(type, id) {
+  const list = materialsFor(type, id);
+  const notes = linkedNotes(type, id);
+  const a = `data-ltype="${type}" data-lid="${esc(id)}"`;
+  const n = list.length + notes.length;
+  return `<div class="card mat-card"><div class="row between"><div class="eyebrow" style="margin:0">${icon("layers")} Your materials</div>${n ? `<span class="tag lav">${n}</span>` : ""}</div>
+    ${n ? `<div class="mat-list">${list.map(materialRow).join("")}${notes.map(noteRow).join("")}</div>`
+      : `<p class="small muted" style="margin:8px 0 12px">Keep your own videos, YouTube links, PDFs, slides, articles and notes for this ${type === "lesson" ? "lesson" : "day"} here.</p>`}
+    <div class="pg-add"><button class="btn sm" data-action="matLink" ${a}>${icon("link")} Link</button><button class="btn sm" data-action="matUpload" ${a}>${icon("upload")} File</button><button class="btn sm" data-action="matNote" ${a}>${icon("note")} Note</button></div></div>`;
+}
+function viewMaterials() {
+  const f = ui.matFilter || "all";
+  const kinds = Object.keys(KINDS).filter((k) => state.files.some((x) => x.kind === k));
+  const filters = [["all", "All", state.files.length], ...kinds.map((k) => [k, KINDS[k].label, state.files.filter((x) => x.kind === k).length])];
+  const list = state.files.filter((x) => f === "all" || x.kind === f).sort((a, b) => (b.updatedAt || b.createdAt || "").localeCompare(a.updatedAt || a.createdAt || ""));
+  const groups = new Map();
+  for (const x of list) {
+    const l = topicLink(x.linkType, x.linkId);
+    const key = l ? l.text : "Not linked to a topic";
+    if (!groups.has(key)) groups.set(key, { l, items: [] });
+    groups.get(key).items.push(x);
+  }
+  return `${head({ title: "Your materials", back: "#/learn", right: `<a class="circle" href="#/search" aria-label="Search">${icon("search")}</a>` })}
+    <div class="card"><p class="small muted" style="margin-top:0">Videos, YouTube links, PDFs, slides and articles you collect. Add them here, or from a roadmap day or a lesson so they sit next to it.</p>
+      <div class="pg-add"><button class="btn sm" data-action="matLink">${icon("link")} Add a link</button><button class="btn sm" data-action="matUpload">${icon("upload")} Add a file</button></div></div>
+    ${state.files.length ? chips(filters, f, "matFilter") : ""}
+    ${list.length ? [...groups.entries()].map(([name, g]) => `<div class="section-title">${g.l ? `<a href="${g.l.href}">${esc(name)}</a>` : esc(name)}</div><div class="card mat-list">${g.items.map(materialRow).join("")}</div>`).join("")
+      : `<div class="empty">${scene("notes")}<h3 style="color:var(--ink)">Nothing here yet</h3><p>Add a YouTube lecture, a PDF of slides or an article you want to come back to.</p></div>`}`;
+}
+
+// The file viewer: plays videos with bookmarks, shows PDFs, images, text and code.
+function viewFile(id) {
+  const f = state.files.find((x) => x.id === id);
+  if (!f) return viewMaterials();
+  const link = topicLink(f.linkType, f.linkId);
+  const back = link?.href || "#/materials";
+  const url = fileUrl(f);
+  const media = ["youtube", "video", "audio"].includes(f.kind) && (!f.stored || f.blob);
+  let body = "";
+  if (f.stored && !f.blob) {
+    body = `<div class="card empty-file">${icon("cloud")}<p>${f.localOnly ? "This file is bigger than 200 MB, so it stays on the device where you added it and doesn't go to Google Drive."
+      : syncInfo.connected ? "This file hasn't arrived on this device yet. It comes with the next Google Drive sync." : "This file isn't on this device. Connect Google Drive on both devices to bring it over, or add it again."}</p></div>`;
+  } else if (f.kind === "youtube") {
+    const vid = youtubeId(f.url);
+    body = `<div class="player yt"><div id="ytPlayer" data-vid="${esc(vid)}" data-start="${youtubeStart(f.url)}"></div></div>`;
+  } else if (f.kind === "video") {
+    body = `<div class="player"><video id="matMedia" src="${esc(f.stored ? url : f.url)}" controls playsinline preload="metadata"></video></div>`;
+  } else if (f.kind === "audio") {
+    body = `<div class="card"><audio id="matMedia" src="${esc(url)}" controls preload="metadata" style="width:100%"></audio></div>`;
+  } else if (f.kind === "image") {
+    body = `<div class="card mat-img"><img src="${esc(url)}" alt="${esc(f.title)}"></div>`;
+  } else if (f.kind === "pdf" && f.stored && !native()) {
+    body = `<div class="pdf-wrap"><iframe class="pdf-frame" src="${esc(url)}" title="${esc(f.title)}"></iframe></div>
+      <p class="small muted">If the PDF doesn't show here (some phone browsers can't), use Open in a new tab.</p>`;
+  } else if (f.kind === "text" || f.kind === "code") {
+    body = `<div class="card"><div id="matText" class="${extOf(f.name) === "md" || extOf(f.name) === "markdown" ? "prose" : ""}" data-id="${f.id}"><p class="muted">Loading…</p></div></div>`;
+  } else if (!f.stored) {
+    body = `<div class="card link-preview"><span class="bubble b3">${icon("link")}</span><div><b>${esc(hostOf(f.url))}</b><div class="small muted break">${esc(f.url)}</div></div></div>`;
+  } else {
+    body = `<div class="card empty-file">${icon("note")}<p>${esc(f.name || f.title)} · ${fmtSize(f.size)}<br>${native() ? "Open it in another app on this phone." : "This browser can't show this kind of file. Download it to open it."}</p></div>`;
+  }
+  const ids = `data-id="${f.id}"`;
+  const buttons = [
+    f.kind === "youtube" ? `<button class="btn" data-action="openLink" data-url="${esc(f.url)}">${icon("play")} Open on YouTube</button>` : "",
+    !f.stored && f.kind !== "youtube" ? `<button class="btn dark" data-action="openLink" data-url="${esc(f.url)}">${icon("link")} Open link</button>` : "",
+    f.stored && f.blob && !native() && ["pdf", "image", "video", "text", "code"].includes(f.kind) ? `<button class="btn" data-action="matOpenTab" ${ids}>${icon("arrow")} Open in a new tab</button>` : "",
+    f.stored && f.blob ? `<button class="btn ${f.kind === "doc" || f.kind === "other" ? "dark" : ""}" data-action="matExport" ${ids}>${icon(native() ? "share" : "download")} ${native() ? "Open in another app" : "Download"}</button>` : "",
+    f.kind === "code" && codeLang(f.name) && f.blob ? `<button class="btn" data-action="matToLab" ${ids}>${icon("code")} Open in Code lab</button>` : "",
+  ].filter(Boolean).join("");
+  const marks = (f.marks || []).map((m) => `<div class="mark-row"><button class="mark-t" data-action="matSeek" data-t="${m.t}">${fmtTime(m.t)}</button><span class="mark-x">${esc(m.text || "Bookmark")}</span>
+    <button class="circle sm ghost-c" data-action="matUnmark" ${ids} data-t="${m.t}" aria-label="Remove bookmark">${icon("x")}</button></div>`).join("");
+  return `${head({ title: KINDS[f.kind]?.label || "File", back, right: `<button class="circle" data-action="matDelete" ${ids} aria-label="Delete">${icon("trash")}</button>` })}
+    <input class="title-input" placeholder="Title" value="${esc(f.title)}" data-input="file" data-field="title" data-id="${f.id}">
+    ${link ? `<a class="topic-link" href="${link.href}">${icon("book")}<span>${esc(link.text)}</span>${icon("chev")}</a>` : ""}
+    ${body}
+    ${buttons ? `<div class="row wrap mat-actions">${buttons}</div>` : ""}
+    ${media ? `<div class="card"><div class="eyebrow">${icon("star")} Bookmarks</div>
+      <div class="mark-add"><input class="input" id="markAt" inputmode="numeric" placeholder="now" aria-label="Time, like 12:34. Leave empty for the current moment"><input class="input" id="markText" placeholder="What happens here" maxlength="200"><button class="btn dark sm" data-action="matMark" ${ids}>${icon("plus")} Add</button></div>
+      <p class="small muted" style="margin:6px 0 0">Leave the time empty to mark the moment you're at. Tap a time to jump back to it.</p>
+      <div id="markList">${marks}</div></div>` : ""}
+    <div class="card"><div class="eyebrow">${icon("note")} Your notes on this</div>
+      <textarea class="input mat-note" rows="5" placeholder="Key ideas, questions, what to rewatch…" data-input="file" data-field="note" data-id="${f.id}">${esc(f.note || "")}</textarea>
+      <div class="small muted" id="saved">Saved automatically</div></div>`;
+}
+
+let ytPlayer = null;
+let ytApi = null;
+function loadYouTubeApi() {
+  if (window.YT?.Player) return Promise.resolve();
+  if (!ytApi) {
+    ytApi = new Promise((resolve, reject) => {
+      const prev = window.onYouTubeIframeAPIReady;
+      window.onYouTubeIframeAPIReady = () => { try { prev?.(); } catch {} resolve(); };
+      const s = document.createElement("script");
+      s.src = "https://www.youtube.com/iframe_api";
+      s.onerror = () => { ytApi = null; reject(new Error("offline")); };
+      document.head.appendChild(s);
+      setTimeout(() => reject(new Error("timeout")), 15000);
+    });
+  }
+  return ytApi;
+}
+function mountYouTube(el) {
+  ytPlayer = null;
+  const fail = () => { if (document.body.contains(el)) el.outerHTML = `<div class="player-off">${icon("play")}<p>The YouTube player didn't load here. Use Open on YouTube, and add bookmarks by typing the time.</p></div>`; };
+  loadYouTubeApi().then(() => {
+    if (!document.body.contains(el)) return;
+    ytPlayer = new window.YT.Player(el, {
+      videoId: el.dataset.vid, host: "https://www.youtube-nocookie.com",
+      playerVars: { start: Number(el.dataset.start) || 0, rel: 0, playsinline: 1, modestbranding: 1 },
+      events: { onError: () => {} },
+    });
+  }).catch(fail);
+}
+const mediaEl = () => document.getElementById("matMedia");
+function mediaTime() {
+  const m = mediaEl();
+  if (m) return m.currentTime || 0;
+  try { return ytPlayer?.getCurrentTime?.() || 0; } catch { return 0; }
+}
+function mediaSeek(t) {
+  const m = mediaEl();
+  if (m) { m.currentTime = t; m.play?.().catch(() => {}); return true; }
+  try { if (ytPlayer?.seekTo) { ytPlayer.seekTo(t, true); ytPlayer.playVideo?.(); return true; } } catch {}
+  return false;
+}
+function mediaPlaying() {
+  const m = document.querySelector("#view video, #view audio");
+  if (m && !m.paused) return true;
+  try { return ytPlayer?.getPlayerState?.() === 1; } catch { return false; }
+}
+async function fillText(el) {
+  const f = state.files.find((x) => x.id === el.dataset.id);
+  if (!f?.blob) return;
+  let text = "";
+  try { text = await f.blob.slice(0, 2 * 1024 * 1024).text(); } catch { el.innerHTML = `<p class="muted">Couldn't read this file.</p>`; return; }
+  const cut = f.blob.size > 2 * 1024 * 1024 ? `<p class="small muted">Showing the first 2 MB.</p>` : "";
+  el.innerHTML = el.classList.contains("prose") ? safeMd(text) + cut : `<pre class="code mat-code"><code>${esc(text)}</code></pre>${cut}`;
+}
+
+function openLinkSheet(ctx) {
+  const a = ctx.type ? `data-ltype="${ctx.type}" data-lid="${esc(ctx.id)}"` : "";
+  openSheet(`<h3 class="sheet-title">${icon("link")} Add a link</h3>
+    <p class="small muted" style="margin-top:0">A YouTube video, an article, a course page, a PDF on the web. YouTube videos play inside the app, with bookmarks.</p>
+    <label class="field"><span>Link</span><input id="matUrl" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://www.youtube.com/watch?v=…"></label>
+    <label class="field"><span>Title (optional)</span><input id="matTitle" placeholder="What is it?" maxlength="160"></label>
+    <div class="row stretch"><button class="btn" data-action="closeSheet">Cancel</button><button class="btn dark" data-action="matLinkSave" ${a}>Add</button></div>`);
+  setTimeout(() => $("#matUrl")?.focus(), 250);
+}
+async function youTubeTitle(url) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 4000);
+    const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(url)}`, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!r.ok) return "";
+    return String((await r.json()).title || "").slice(0, 160);
+  } catch { return ""; }
+}
+async function saveMaterial(f) {
+  try { await db.put("files", f); } catch (e) {
+    toast(/quota/i.test(`${e?.name} ${e?.message}`) ? "Not enough storage space on this device for that file." : `Couldn't save: ${e?.message || e}`);
+    return false;
+  }
+  state.files.push(f);
+  markActive();
+  await saveProgress();
+  return true;
+}
+function pickFiles(ctx) {
+  document.querySelectorAll(".mat-picker").forEach((x) => x.remove());
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.multiple = true;
+  inp.className = "mat-picker";
+  inp.hidden = true;
+  inp.addEventListener("change", async () => {
+    const files = [...(inp.files || [])];
+    inp.remove();
+    let added = 0;
+    let last = null;
+    for (const file of files) {
+      if (file.size > MAX_FILE_BYTES) { toast(`${file.name} is over 1 GB, too big to keep in the app.`); continue; }
+      const now = new Date().toISOString();
+      const f = { id: uid(), title: titleFromName(file.name), name: file.name, kind: kindForFile(file.name, file.type), mime: file.type || "",
+        size: file.size, stored: true, localOnly: file.size > DRIVE_FILE_LIMIT, blob: file, linkType: ctx.type || "", linkId: ctx.id || "",
+        marks: [], note: "", createdAt: now, updatedAt: now };
+      if (await saveMaterial(f)) { added++; last = f; }
+    }
+    if (!added) return;
+    if (added === 1 && last.localOnly) toast("Added. It's over 200 MB, so it stays on this device and doesn't go to Drive.");
+    else toast(added === 1 ? `Added ${last.title}` : `Added ${added} files`);
+    render();
+  });
+  document.body.appendChild(inp);
+  inp.click();
+}
+
+const materialActions = {
+  matFilter(el) { ui.matFilter = el.dataset.val; render(); },
+  matLink(el) { openLinkSheet({ type: el.dataset.ltype || "", id: el.dataset.lid || "" }); },
+  matUpload(el) { pickFiles({ type: el.dataset.ltype || "", id: el.dataset.lid || "" }); },
+  async matLinkSave(el) {
+    const url = cleanUrl($("#matUrl")?.value);
+    if (!url) return toast("That doesn't look like a web link. It should start with https://");
+    const kind = kindForUrl(url);
+    let title = ($("#matTitle")?.value || "").trim();
+    el.disabled = true;
+    if (!title && kind === "youtube") title = await youTubeTitle(url);
+    if (!title) title = kind === "youtube" ? "YouTube video" : hostOf(url);
+    const now = new Date().toISOString();
+    const f = { id: uid(), title, kind, url, stored: false, linkType: el.dataset.ltype || "", linkId: el.dataset.lid || "", marks: [], note: "", createdAt: now, updatedAt: now };
+    if (!(await saveMaterial(f))) { el.disabled = false; return; }
+    closeSheet();
+    toast(`Added ${title}`);
+    render();
+  },
+  matNote(el) {
+    const type = el.dataset.ltype;
+    const id = el.dataset.lid;
+    const l = topicLink(type, id);
+    const week = type === "day" ? Number(id.split(".")[0]) : null;
+    newNote(week, "", l ? l.text.slice(0, 90) : "", topicKeyFor(type, id));
+  },
+  matOpenTab(el) {
+    const f = state.files.find((x) => x.id === el.dataset.id);
+    const u = fileUrl(f);
+    if (u) window.open(u, "_blank");
+  },
+  async matExport(el) {
+    const f = state.files.find((x) => x.id === el.dataset.id);
+    if (!f?.blob) return;
+    try { await shareBlob(f.name || `${f.title}.${extOf(f.name) || "bin"}`, f.blob, f.title); } catch (e) { if (!/cancel/i.test(e?.message || "")) toast(`Couldn't open it: ${e.message || e}`); }
+  },
+  async matToLab(el) {
+    const f = state.files.find((x) => x.id === el.dataset.id);
+    if (!f?.blob) return;
+    const code = await f.blob.text();
+    const s = await createSnippet({ lang: codeLang(f.name), title: f.title, code, orig: code, linkType: f.linkType, linkId: f.linkId });
+    location.hash = `#/code/${s.id}`;
+  },
+  async matMark(el) {
+    const f = state.files.find((x) => x.id === el.dataset.id);
+    if (!f) return;
+    const typed = ($("#markAt")?.value || "").trim();
+    let t = typed ? parseTime(typed) : mediaTime();
+    if (t === null) return toast("Type the time like 12:34, or leave it empty for the current moment.");
+    if (!typed && !t && f.kind === "youtube" && !ytPlayer) return toast("Type the time, like 12:34.");
+    f.marks = addMark(f.marks, t, $("#markText")?.value);
+    f.updatedAt = new Date().toISOString();
+    await db.put("files", f);
+    $("#markAt").value = "";
+    $("#markText").value = "";
+    const list = $("#markList");
+    if (list) list.innerHTML = f.marks.map((m) => `<div class="mark-row"><button class="mark-t" data-action="matSeek" data-t="${m.t}">${fmtTime(m.t)}</button><span class="mark-x">${esc(m.text || "Bookmark")}</span>
+      <button class="circle sm ghost-c" data-action="matUnmark" data-id="${f.id}" data-t="${m.t}" aria-label="Remove bookmark">${icon("x")}</button></div>`).join("");
+    toast(`Bookmarked ${fmtTime(t)}`);
+  },
+  async matUnmark(el) {
+    const f = state.files.find((x) => x.id === el.dataset.id);
+    if (!f) return;
+    f.marks = (f.marks || []).filter((m) => m.t !== Number(el.dataset.t));
+    f.updatedAt = new Date().toISOString();
+    await db.put("files", f);
+    el.closest(".mark-row")?.remove();
+  },
+  matSeek(el) { if (!mediaSeek(Number(el.dataset.t))) toast(`Go to ${fmtTime(Number(el.dataset.t))} in the video`); },
+  async matDelete(el) {
+    const f = state.files.find((x) => x.id === el.dataset.id);
+    if (!f || !confirm(`Delete "${f.title}"?${f.stored ? " The file is removed from this app (and from your Drive folder at the next sync)." : ""}`)) return;
+    await db.remove("files", f.id);
+    state.files = state.files.filter((x) => x.id !== f.id);
+    if (fileUrls.has(f.id)) { URL.revokeObjectURL(fileUrls.get(f.id)); fileUrls.delete(f.id); }
+    const link = topicLink(f.linkType, f.linkId);
+    location.hash = link?.href || "#/materials";
+    toast("Deleted");
+  },
+};
+
+// ---------- Code lab ----------
+const LANGS = { python: "Python", js: "JavaScript" };
+const STARTERS = {
+  python: "# Write Python here and press Run (Ctrl+Enter on a keyboard).\n# numpy, pandas, scikit-learn, matplotlib and scipy work too.\n\nprint(\"Hello from Python\")\n",
+  js: "// Write JavaScript here and press Run (Ctrl+Enter on a keyboard).\n\nconsole.log(\"Hello from JavaScript\");\n",
+};
+const labRuns = new Map(); // snippet id -> { out, figs, status, running, ok }
+async function createSnippet({ lang = "python", title, code, orig, linkType = "", linkId = "", src = "" }) {
+  const now = new Date().toISOString();
+  const s = { id: uid(), lang, title: title || `${LANGS[lang]} scratchpad`, code: code ?? STARTERS[lang], orig: orig ?? "", stdin: "", linkType, linkId, src, createdAt: now, updatedAt: now };
+  await db.put("snippets", s);
+  state.snippets.push(s);
+  return s;
+}
+function snippetRow(s) {
+  const l = topicLink(s.linkType, s.linkId);
+  const first = String(s.code || "").split("\n").find((x) => x.trim() && !/^\s*(#|\/\/)/.test(x)) || "";
+  return `<a class="res-row" href="#/code/${s.id}"><span class="bubble ${s.lang === "python" ? "b3" : "b1"}">${icon("code")}</span>
+    <span class="rb"><b>${esc(s.title)}</b><small>${LANGS[s.lang] || s.lang}${l ? ` · ${esc(l.text)}` : ""}${!l && first ? ` · ${esc(first.trim().slice(0, 50))}` : ""}</small></span>${icon("chev")}</a>`;
+}
+function viewCode() {
+  const list = [...state.snippets].sort((a, b) => (b.updatedAt || "").localeCompare(a.updatedAt || ""));
+  return `${head({ title: "Code lab", hello: "Run Python and JavaScript", right: `<a class="circle" href="#/search" aria-label="Search">${icon("search")}</a>` })}
+    <div class="row stretch"><button class="btn primary" data-action="labNew" data-lang="python">${icon("plus")} Python</button><button class="btn" data-action="labNew" data-lang="js">${icon("plus")} JavaScript</button></div>
+    <div class="card lab-info"><div class="eyebrow">${icon("bolt")} How it works</div>
+      <p class="small" style="margin:0">Code runs right here on your ${native() ? "phone" : "device"}, nothing is sent anywhere. Python comes with ${PY_PACKAGES.join(", ")}; the first Python run downloads about 10 MB and later runs start faster. Charts from matplotlib show under the output. PyTorch and TensorFlow can't run in a browser.</p>
+      <p class="small muted" style="margin:8px 0 0">Every worked solution in a lesson has a Run in Code lab button, and every lesson and roadmap day has a practice pad.</p></div>
+    ${list.length ? `<div class="section-title">Your code</div><div class="card mat-list">${list.map(snippetRow).join("")}</div>`
+      : `<div class="empty">${scene("notes")}<p>Your snippets appear here. Start a Python pad, or open a worked solution in a lesson.</p></div>`}`;
+}
+function labOutputHtml(run) {
+  if (!run) return "";
+  return `${esc(run.out || "")}`;
+}
+function viewSnippet(id) {
+  const s = state.snippets.find((x) => x.id === id);
+  if (!s) return viewCode();
+  const link = topicLink(s.linkType, s.linkId);
+  const run = labRuns.get(s.id);
+  const ids = `data-id="${s.id}"`;
+  return `${head({ title: LANGS[s.lang] || "Code", back: "#/code", right: `<button class="circle" data-action="labMenu" ${ids} aria-label="More">${icon("more")}</button>` })}
+    <input class="title-input" placeholder="Title" value="${esc(s.title)}" data-input="snippet" data-field="title" data-id="${s.id}">
+    ${link ? `<a class="topic-link" href="${link.href}">${icon("book")}<span>${esc(link.text)}</span>${icon("chev")}</a>` : ""}
+    <div class="lab-grid">
+      <div class="lab-edit">
+        <div class="code-bar"><span class="tag ${s.lang === "python" ? "mint" : "lav"}">${LANGS[s.lang]}</span><span style="flex:1"></span>
+          <button class="btn sm ghost" data-action="labIndent" data-dir="out" aria-label="Unindent">⇤</button><button class="btn sm ghost" data-action="labIndent" data-dir="in" aria-label="Indent">⇥</button></div>
+        <textarea id="codeEditor" class="code-editor" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" wrap="off" data-input="snippet" data-field="code" data-id="${s.id}" aria-label="Code">${esc(s.code)}</textarea>
+        <details class="stdin-box" ${s.stdin ? "open" : ""}><summary>Input for ${s.lang === "python" ? "input()" : "input()"} <span class="muted">(one line each time it's called)</span></summary>
+          <textarea class="input mono" rows="3" spellcheck="false" data-input="snippet" data-field="stdin" data-id="${s.id}">${esc(s.stdin || "")}</textarea></details>
+        <div class="row stretch run-row"><button class="btn primary" id="runBtn" data-action="labRun" ${ids} ${run?.running ? "disabled" : ""}>${icon("play")} Run</button>
+          <button class="btn" id="stopBtn" data-action="labStop" ${ids} ${run?.running ? "" : "disabled"}>${icon("stop")} Stop</button></div>
+        ${native() ? "" : `<p class="small muted center" style="margin:6px 0 0">Ctrl+Enter runs · Tab indents</p>`}
+      </div>
+      <div class="lab-out card"><div class="row between"><div class="eyebrow" style="margin:0">${icon("list")} Output</div><button class="btn sm ghost" data-action="labClear" ${ids}>Clear</button></div>
+        <p class="small muted" id="codeStatus" role="status">${esc(run?.status || (run ? "" : "Press Run to see what your code prints."))}</p>
+        <pre class="code out lab-pre" id="codeOut">${labOutputHtml(run)}</pre>
+        <div id="codeFigs">${(run?.figs || []).map((b64) => `<img class="lab-fig" alt="Chart from your code" src="data:image/png;base64,${b64}">`).join("")}</div></div>
+    </div>`;
+}
+function labAppend(id, m) {
+  const run = labRuns.get(id);
+  if (!run) return;
+  const here = location.hash === `#/code/${id}`;
+  if (m.type === "out" || m.type === "err") {
+    run.out = (run.out + m.text).slice(-200000);
+    if (here) {
+      const pre = $("#codeOut");
+      if (pre) {
+        const span = document.createElement("span");
+        if (m.type === "err") span.className = "err";
+        span.textContent = m.text;
+        pre.appendChild(span);
+        pre.scrollTop = pre.scrollHeight;
+      }
+    }
+  } else if (m.type === "status") {
+    run.status = m.text;
+    if (here && $("#codeStatus")) $("#codeStatus").textContent = m.text;
+  } else if (m.type === "figure") {
+    run.figs.push(m.png);
+    if (here && $("#codeFigs")) $("#codeFigs").insertAdjacentHTML("beforeend", `<img class="lab-fig" alt="Chart from your code" src="data:image/png;base64,${m.png}">`);
+  }
+}
+async function runSnippet(id) {
+  const s = state.snippets.find((x) => x.id === id);
+  if (!s) return;
+  const ed = $("#codeEditor");
+  if (ed && ed.dataset.id === id && ed.value !== s.code) { s.code = ed.value; s.updatedAt = new Date().toISOString(); await db.put("snippets", s); }
+  const run = { out: "", figs: [], status: s.lang === "python" ? "Starting…" : "Running…", running: true, started: Date.now() };
+  labRuns.set(id, run);
+  if (location.hash === `#/code/${id}`) {
+    $("#codeOut").textContent = "";
+    $("#codeFigs").innerHTML = "";
+    $("#codeStatus").textContent = run.status;
+    $("#runBtn").disabled = true;
+    $("#stopBtn").disabled = false;
+  }
+  if (s.lang === "python") setTimeout(() => { if (run.running && run.status === "Starting…") labAppend(id, { type: "status", text: "Running…" }); }, 50);
+  const res = await runCode(s.lang, s.code, s.stdin, (m) => labAppend(id, m));
+  run.running = false;
+  run.ok = res.ok;
+  const secs = ((Date.now() - run.started) / 1000).toFixed(1);
+  run.status = res.stopped ? "Stopped." : res.ok ? `Finished in ${secs} s${run.out ? "" : " (nothing was printed)"}.` : `Stopped with an error after ${secs} s.`;
+  if (location.hash === `#/code/${id}`) {
+    $("#codeStatus").textContent = run.status;
+    $("#runBtn").disabled = false;
+    $("#stopBtn").disabled = true;
+  }
+  markActive();
+  await saveProgress();
+}
+// Small editor helpers: Tab indents, Enter keeps the indent (and adds one after ":" or "{").
+function editIndent(ta, dir) {
+  const v = ta.value;
+  const a = ta.selectionStart;
+  const b = ta.selectionEnd;
+  const lineStart = v.lastIndexOf("\n", a - 1) + 1;
+  if (dir === "in" && a === b) { ta.setRangeText("    ", a, b, "end"); return; }
+  const end = b > a && v[b - 1] === "\n" ? b - 1 : b;
+  const block = v.slice(lineStart, end);
+  const lines = block.split("\n");
+  const next = lines.map((l) => (dir === "in" ? `    ${l}` : l.replace(/^ {1,4}|^\t/, ""))).join("\n");
+  ta.setRangeText(next, lineStart, end, "select");
+  if (a === b) { const moved = next.length - block.length; const pos = Math.max(lineStart, a + moved); ta.setSelectionRange(pos, pos); }
+}
+function editNewline(ta, lang) {
+  const v = ta.value;
+  const a = ta.selectionStart;
+  const lineStart = v.lastIndexOf("\n", a - 1) + 1;
+  const line = v.slice(lineStart, a);
+  let ind = line.match(/^[ \t]*/)[0];
+  const t = line.trimEnd();
+  if ((lang === "python" && t.endsWith(":")) || (lang !== "python" && /[{[(]$/.test(t))) ind += "    ";
+  ta.setRangeText(`\n${ind}`, a, ta.selectionEnd, "end");
+}
+function onLabKey(e) {
+  const ta = e.target;
+  if (ta.id !== "codeEditor") return false;
+  const s = state.snippets.find((x) => x.id === ta.dataset.id);
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); if (s) runSnippet(s.id); return true; }
+  if (e.key === "Tab" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); editIndent(ta, e.shiftKey ? "out" : "in"); ta.dispatchEvent(new Event("input", { bubbles: true })); return true; }
+  if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); editNewline(ta, s?.lang); ta.dispatchEvent(new Event("input", { bubbles: true })); return true; }
+  return false;
+}
+const labActions = {
+  async labNew(el) {
+    const lang = el.dataset.lang === "js" ? "js" : "python";
+    const s = await createSnippet({ lang });
+    location.hash = `#/code/${s.id}`;
+  },
+  labRun(el) { runSnippet(el.dataset.id); },
+  labStop(el) {
+    const s = state.snippets.find((x) => x.id === el.dataset.id);
+    if (s) stopCode(s.lang);
+  },
+  labClear(el) {
+    labRuns.delete(el.dataset.id);
+    if ($("#codeOut")) { $("#codeOut").textContent = ""; $("#codeFigs").innerHTML = ""; $("#codeStatus").textContent = ""; }
+  },
+  labIndent(el) {
+    const ta = $("#codeEditor");
+    if (!ta) return;
+    ta.focus();
+    editIndent(ta, el.dataset.dir);
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+  labMenu(el) {
+    const s = state.snippets.find((x) => x.id === el.dataset.id);
+    if (!s) return;
+    const ids = `data-id="${s.id}"`;
+    openSheet(`<h3 class="sheet-title">${esc(s.title)}</h3><div class="stack">
+      ${s.orig ? `<button class="btn wide" data-action="labReset" ${ids}>${icon("undo")} Put the original code back</button>` : ""}
+      <button class="btn wide" data-action="labCopy" ${ids}>${icon("copy")} Copy the code</button>
+      <button class="btn wide" data-action="labDownload" ${ids}>${icon(native() ? "share" : "download")} ${native() ? "Share as a file" : "Download as a file"}</button>
+      <button class="btn wide" data-action="labDuplicate" ${ids}>${icon("layers")} Make a copy</button>
+      <button class="btn wide danger" data-action="labDelete" ${ids}>${icon("trash")} Delete</button></div>`);
+  },
+  async labReset(el) {
+    const s = state.snippets.find((x) => x.id === el.dataset.id);
+    if (!s?.orig || !confirm("Replace your code with the original?")) return;
+    s.code = s.orig;
+    s.updatedAt = new Date().toISOString();
+    await db.put("snippets", s);
+    closeSheet();
+    render();
+  },
+  async labCopy(el) {
+    const s = state.snippets.find((x) => x.id === el.dataset.id);
+    closeSheet();
+    toast((await copyText(s?.code || "")) ? "Code copied" : "Couldn't copy");
+  },
+  async labDownload(el) {
+    const s = state.snippets.find((x) => x.id === el.dataset.id);
+    if (!s) return;
+    closeSheet();
+    const name = `${s.title.replace(/[^\w-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "code"}.${s.lang === "python" ? "py" : "js"}`;
+    try { await shareBlob(name, new Blob([s.code], { type: "text/plain" }), s.title); } catch {}
+  },
+  async labDuplicate(el) {
+    const s = state.snippets.find((x) => x.id === el.dataset.id);
+    if (!s) return;
+    closeSheet();
+    const c = await createSnippet({ lang: s.lang, title: `${s.title} (copy)`, code: s.code, orig: s.orig, linkType: s.linkType, linkId: s.linkId });
+    location.hash = `#/code/${c.id}`;
+  },
+  async labDelete(el) {
+    const s = state.snippets.find((x) => x.id === el.dataset.id);
+    if (!s || !confirm(`Delete "${s.title}"?`)) return;
+    closeSheet();
+    await db.remove("snippets", s.id);
+    state.snippets = state.snippets.filter((x) => x.id !== s.id);
+    labRuns.delete(s.id);
+    location.hash = "#/code";
+  },
+  // From a worked solution: reuse the snippet made from it before, so your edits stay.
+  async solutionLab(el) {
+    const plan = planById(el.dataset.pid);
+    const f = plan && findLesson(plan, el.dataset.lid);
+    const sol = f?.l.solutions?.[Number(el.dataset.i)];
+    if (!sol?.code) return;
+    const src = `${plan.id}:${f.l.id}:${el.dataset.i}`;
+    let s = state.snippets.find((x) => x.src === src);
+    if (!s) s = await createSnippet({ lang: "python", title: sol.title, code: sol.code, orig: sol.code, linkType: "lesson", linkId: `${plan.id}:${f.l.id}`, src });
+    location.hash = `#/code/${s.id}`;
+  },
+  // A practice pad for a lesson or roadmap day.
+  async labFor(el) {
+    const type = el.dataset.ltype;
+    const id = el.dataset.lid;
+    let s = state.snippets.find((x) => x.linkType === type && x.linkId === id && !x.src);
+    if (!s) {
+      const l = topicLink(type, id);
+      const title = `Practice: ${(l?.text || "").split(" · ").pop() || "scratchpad"}`.slice(0, 100);
+      s = await createSnippet({ lang: "python", title, code: `# ${title}\n# Try today's idea in code. Press Run to see the output.\n\n`, linkType: type, linkId: id });
+    }
+    location.hash = `#/code/${s.id}`;
+  },
+};
+
+// ---------- search ----------
+let searchIndex = null;
+function buildSearchIndex() {
+  const out = [];
+  for (const w of WEEKS) {
+    for (const d of w.days) {
+      const key = `${w.week}.${d.day}`;
+      const t = TOPICS[key];
+      out.push({ type: "Roadmap", title: `Week ${w.week} · ${d.day}: ${plain(d.topic)}`, sub: `Week ${w.week}`,
+        text: [plain(d.tasks), ...(t ? [...t.sub, ...t.focus, ...t.mistakes].map(plain) : [])].join(" "), href: t ? `#/topic/${key}` : `#/week/${w.week}` });
+    }
+  }
+  for (const p of state.plans) {
+    for (const m of p.modules || []) {
+      for (const l of m.lessons || []) {
+        out.push({ type: "Lesson", title: l.title, sub: p.title, href: `#/lesson/${p.id}/${l.id}`,
+          text: [m.title, ...(l.objectives || []), l.content, ...(l.keyPoints || []), l.practice, ...(l.solutions || []).map((s) => `${s.title} ${s.approach || ""}`)].filter(Boolean).join(" ") });
+      }
+    }
+  }
+  for (const n of state.notes) out.push({ type: "Note", title: n.title || "Untitled note", text: n.body || "", href: `#/note/${n.id}` });
+  for (const f of state.files) out.push({ type: KINDS[f.kind]?.label || "File", title: f.title, text: [f.name, f.url, f.note, ...(f.marks || []).map((m) => m.text)].filter(Boolean).join(" "), href: `#/file/${f.id}` });
+  for (const s of state.snippets) out.push({ type: "Code", title: s.title, text: s.code || "", href: `#/code/${s.id}` });
+  for (const p of state.projects) out.push({ type: "Project", title: p.title, text: [p.notes, p.results, ...(p.requirements || [])].filter(Boolean).map(plain).join(" "), href: `#/project/${p.id}` });
+  for (const p of state.pages) if (p.title) out.push({ type: "Handwritten", title: p.title, text: "", href: "#/pages" });
+  return out;
+}
+function searchResultsHtml(q) {
+  if (!q.trim()) return `<p class="small muted center" style="margin-top:24px">Search roadmap days, lessons, notes, your files and your code.</p>`;
+  if (!searchIndex) searchIndex = buildSearchIndex();
+  const hits = searchEntries(searchIndex, q);
+  if (!hits.length) return `<div class="empty">Nothing matches “${esc(q)}”.</div>`;
+  return `<div class="card mat-list">${hits.map((h) => `<a class="res-row" href="${h.href}"><span class="tag lav">${esc(h.type)}</span>
+    <span class="rb"><b>${esc(h.title)}</b><small>${esc(h.sub ? `${h.sub} · ${h.snippet}` : h.snippet)}</small></span>${icon("chev")}</a>`).join("")}</div>`;
+}
+function viewSearch() {
+  searchIndex = null;
+  const q = ui.searchQuery || "";
+  setTimeout(() => { const i = $("#searchInput"); if (i && document.activeElement !== i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 60);
+  return `${head({ title: "Search", back: "#/learn" })}
+    <input class="search" id="searchInput" type="search" enterkeyhint="search" placeholder="Search everything" value="${esc(q)}" data-input="search" autocomplete="off">
+    <div id="searchResults">${searchResultsHtml(q)}</div>`;
+}
+
+// ---------- after a view is drawn ----------
+function mountView() {
+  const yt = document.getElementById("ytPlayer");
+  if (yt) mountYouTube(yt); else ytPlayer = null;
+  const txt = document.getElementById("matText");
+  if (txt) fillText(txt);
+  const ed = document.getElementById("codeEditor");
+  // Start loading Python in the background while the learner reads the code, so the first Run is quicker.
+  if (ed && state.snippets.find((x) => x.id === ed.dataset.id)?.lang === "python") { try { warmPython(); } catch (e) { console.warn(e); } }
+}
+
+// ---------- install as an app (web) ----------
+let installPrompt = null;
+window.addEventListener("beforeinstallprompt", (e) => {
+  e.preventDefault();
+  installPrompt = e;
+  if (location.hash === "#/settings" && !editing()) render();
+});
+window.addEventListener("appinstalled", () => { installPrompt = null; });
+function installCard() {
+  if (native() || !installPrompt) return "";
+  return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic">${icon("download")}</span><div><h3>Install as an app</h3>
+    <p class="small muted" style="margin:0">Opens in its own window and works offline.</p></div></div>
+    <button class="btn dark wide" data-action="installApp">${icon("download")} Install</button></div>`;
+}
+const webActions = {
+  async installApp() {
+    if (!installPrompt) return;
+    installPrompt.prompt();
+    try { await installPrompt.userChoice; } catch {}
+    installPrompt = null;
+    render();
+  },
+  async copyText(el) { toast((await copyText(el.dataset.v)) ? "Copied" : "Couldn't copy"); },
+};
+
+const labRunning = () => [...labRuns.values()].some((r) => r.running);
+
 const syncActions = {
   async copySha(el) { toast((await copyText(el.dataset.v)) ? "SHA-1 copied" : "Couldn't copy"); },
   async driveConnect(el) {
@@ -2276,7 +2972,7 @@ const syncActions = {
     }
   },
   async driveDisconnect() {
-    if (!confirm("Stop syncing with Google Drive? Your data stays on this phone and in your Drive folder.")) return;
+    if (!confirm("Stop syncing with Google Drive? Your data stays on this device and in your Drive folder.")) return;
     clearTimeout(syncTimer);
     await disconnectDrive();
     await refreshSyncInfo();
@@ -2567,7 +3263,7 @@ const actions = {
       const info = await exportBackup();
       state.settings.lastBackup = new Date().toISOString();
       await saveSettings();
-      toast(`Backup ready: ${plural(info.plans, "plan")}, ${plural(info.notes, "note")}, ${plural(info.pages, "handwritten page")}, ${plural(info.recordings, "recording")}`);
+      toast(`Backup ready: ${plural(info.plans, "plan")}, ${plural(info.notes, "note")}, ${plural(info.pages, "handwritten page")}, ${plural(info.recordings, "recording")}, ${plural(info.files || 0, "material")}, ${plural(info.snippets || 0, "snippet")}${info.filesLeftOut ? `. ${plural(info.filesLeftOut, "file")} over 20 MB left out` : ""}`);
       render();
     } catch (e) {
       if (!String(e.message || e).toLowerCase().includes("cancel")) toast("Backup failed: " + (e.message || e));
@@ -2666,7 +3362,7 @@ const actions = {
   drillNext() { drill = null; location.hash === "#/drill" ? render() : (location.hash = "#/drill"); },
   back(el) { if (el.dataset.href) location.hash = el.dataset.href; },
 };
-Object.assign(actions, planActions, pageActions, syncActions);
+Object.assign(actions, planActions, pageActions, syncActions, materialActions, labActions, webActions);
 
 document.addEventListener("click", (e) => {
   if (e.target === $("#sheet")) return closeSheet();
@@ -2687,13 +3383,13 @@ document.addEventListener("click", (e) => {
 document.addEventListener("change", async (e) => {
   const el = e.target;
   if (el.id === "restoreInput" && el.files?.[0]) {
-    if (!confirm("Replace all data on this phone with this backup?")) { el.value = ""; return; }
+    if (!confirm("Replace all data on this device with this backup?")) { el.value = ""; return; }
     try {
       const info = await restoreBackup(await el.files[0].text());
       await load();
       try { await ensureBuiltinPlans(); } catch {}
       scheduleSync(2000);
-      toast(`Restored ${[plural(info.notes, "note"), plural(info.pages, "handwritten page"), plural(info.recordings, "recording")].join(", ")}`);
+      toast(`Restored ${[plural(info.notes, "note"), plural(info.pages, "handwritten page"), plural(info.recordings, "recording"), plural(info.files || 0, "material"), plural(info.snippets || 0, "snippet")].join(", ")}`);
       location.hash = "#/today";
       render();
     } catch (err) { toast("Restore failed: " + err.message); }
@@ -2747,13 +3443,38 @@ document.addEventListener("input", (e) => {
     if (pre) pre.textContent = npPrompt();
     const cnt = $("#npCount");
     if (cnt) cnt.textContent = npCountText();
+  } else if (kind === "file" || kind === "snippet") {
+    const store = kind === "file" ? "files" : "snippets";
+    const item = state[store].find((x) => x.id === el.dataset.id);
+    if (!item) return;
+    item[el.dataset.field] = el.value;
+    item.updatedAt = new Date().toISOString();
+    clearTimeout(saveTimer);
+    const s = $("#saved");
+    if (s) s.textContent = "Saving…";
+    saveTimer = setTimeout(async () => { await db.put(store, item); const t = $("#saved"); if (t) t.textContent = "Saved"; }, SAVE_DELAY_MS);
+  } else if (kind === "search") {
+    ui.searchQuery = el.value;
+    const box = $("#searchResults");
+    if (box) box.innerHTML = searchResultsHtml(el.value);
   } else if (kind === "setting") {
-    state.settings[el.dataset.field] = el.value;
+    state.settings[el.dataset.field] = el.value.trim ? el.value.trim() : el.value;
     clearTimeout(saveTimer);
     saveTimer = setTimeout(saveSettings, SAVE_DELAY_MS);
   }
 });
 
+document.addEventListener("keydown", (e) => {
+  if (onLabKey(e)) return;
+  const typing = typingField(document.activeElement);
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); location.hash = "#/search"; return; }
+  if (e.key === "/" && !typing && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); location.hash = "#/search"; return; }
+  if (e.key === "Escape") {
+    if (e.target.closest?.(".chat-panel")) return;
+    if (!$("#sheet").hidden) { closeSheet(); return; }
+    if (viewer) { closeViewer(true); return; }
+  }
+});
 window.addEventListener("hashchange", () => {
   if (!$("#sheet").hidden) closeSheet();
   if (viewer) closeViewer(true);
@@ -2805,6 +3526,9 @@ darkQuery?.addEventListener?.("change", applyTheme);
 
 (async function init() {
   try { if (navigator.storage?.persist) navigator.storage.persist(); } catch {}
+  if (!native() && "serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("sw.js").catch((e) => console.warn("Offline mode is off:", e));
+  }
   await load();
   applyTheme();
   render();

@@ -1,6 +1,6 @@
 # Roadmap Tracker
 
-Android app for guided self-learning. It ships with the 12-week Python and AI/ML interview plan (built in, starting Mon 14 Dec 2026, with a worked solution for every practice exercise), the original 12-week AI/ML Engineer interview roadmap (daily tasks, weekly rubric scoring, notes and journal, Saturday projects, audio recordings) and can turn any other topic into a guided plan with lessons, quizzes and spaced-repetition flashcards. You can add photos and sketches of your handwritten notes, and keep everything in a Google Drive folder that syncs between phones.
+Android app and website for guided self-learning. It ships with the 12-week Python and AI/ML interview plan (built in, starting Mon 14 Dec 2026, with a worked solution for every practice exercise), the original 12-week AI/ML Engineer interview roadmap (daily tasks, weekly rubric scoring, notes and journal, Saturday projects, audio recordings) and can turn any other topic into a guided plan with lessons, quizzes and spaced-repetition flashcards. You can add photos and sketches of your handwritten notes, and keep everything in a Google Drive folder that syncs between your phone and the web version. You can attach your own videos, YouTube links, PDFs, slides and notes to any topic, and run Python or JavaScript in the built-in Code lab.
 
 ## Install
 
@@ -8,7 +8,19 @@ Android app for guided self-learning. It ships with the 12-week Python and AI/ML
 2. Tap it. If Android asks, allow installs from your browser or Files app.
 3. Updates install over the top and keep your data once every build is signed with the same key, which needs the signing secrets in step 1 of [Google Drive sync setup](#google-drive-sync-setup-one-time). Until they are set, CI signs each build with a new temporary key, so an update has to be installed by backing up, uninstalling and restoring.
 
+**Web version**: once GitHub Pages is turned on (see [Web version](#web-version-github-pages)), the app runs at `https://akashbhabarwork-hue.github.io/ai-ml-roadmap-tracker/`. In Chrome or Edge you can install it as an app (Profile → Install as an app); it opens offline after the first visit.
+
 ## Features
+
+### Your materials, Code lab, search and the web version (2.3)
+
+- **Your materials**: every roadmap day and every lesson has a **Your materials** card. Add a link (YouTube, an article, a course page, a PDF on the web), a file from your device (videos, audio, PDFs, slides, images, text, code; several at once, up to 1 GB each) or a note. Learn → **Your materials** lists everything by topic, with filters by kind.
+- **Viewer with bookmarks**: YouTube videos play inside the app (privacy-enhanced mode, with an Open on YouTube fallback), and so do your own videos and audio. Add bookmarks at the current moment or at a typed time like `12:34`, tap one to jump back, and keep notes next to the video. PDFs open in the page on the web (on Android, in your PDF app); images, text and code files show inline. Code files open in the Code lab.
+- **Code lab** (the new Code tab): Python (with numpy, pandas, scikit-learn, matplotlib and scipy) and JavaScript run on the device; nothing is sent to a server. Charts from matplotlib show under the output. Input for `input()` goes in the Input box. Tab indents, Enter keeps the indent, Ctrl/Cmd+Enter runs, Stop ends a long run. Every worked solution has **Run in Code lab** (your edits are kept, and the menu can put the original back), and every lesson and roadmap day has a practice pad. Python downloads about 10 MB the first time; PyTorch and TensorFlow can't run in a browser.
+- **Search** (the magnifier at the top, or Ctrl/Cmd+K or `/` on a keyboard): roadmap days, lessons, solutions, notes, your materials, your code and projects.
+- **Sync and backup**: materials and Code lab snippets sync through the same Google Drive folder. Files over 200 MB stay on the device where you added them. Backup files are now format 4 and include materials and snippets; files over 20 MB are listed but left out to keep the backup small (Drive sync carries them). Older backups still restore, and an older app version keeps syncing without dropping the new data.
+- **On a computer**: the tab bar becomes a sidebar, the Code lab shows the editor and output side by side, and the Ask AI chat opens as a side panel.
+
 
 ### Learn any topic (2.0)
 
@@ -69,6 +81,28 @@ Google only lets an Android app sign in when its OAuth client matches the app's 
 **Troubleshooting**
 - **Nothing happens after you pick your account** (the sign-in sheet closes and Drive stays disconnected): Google didn't recognise the app. The settings card now shows the reason. Check that the build is signed with your permanent key (the card warns when it isn't), that the Android client's package and SHA-1 match the values on the card, that the Drive API is enabled, and that your account is a test user.
 - **"Google Drive isn't set up for this build of the app yet"**: the package name or SHA-1 in step 5 doesn't match the installed APK.
+
+## Web version (GitHub Pages)
+
+`.github/workflows/deploy-web.yml` builds the same app and publishes `www/` to GitHub Pages on every push to `main`.
+
+1. Repo **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Run the workflow once (Actions → Deploy web version → Run workflow), or push to `main`.
+3. Open `https://akashbhabarwork-hue.github.io/ai-ml-roadmap-tracker/`.
+
+Data in the web version lives in that browser (IndexedDB). Use Google Drive sync or a backup file to move it between the phone and the browser.
+
+**Google Drive sync on the web** needs a second OAuth client, because the Android client only works in the APK:
+
+1. In the same Google Cloud project: **Clients → Create client → Web application**.
+2. Under **Authorized JavaScript origins** add `https://akashbhabarwork-hue.github.io` (no path, no trailing slash). Add `http://localhost:8080` too if you test locally.
+3. Copy the client ID. Either set it for the whole site as the repository **variable** `GOOGLE_WEB_CLIENT_ID` (Settings → Secrets and variables → Actions → Variables) and run the workflow again, or paste it in the web app under Profile → Google Drive sync → Google Cloud setup details. A client ID isn't a secret.
+4. The Drive API, consent screen and test users are the ones from the Android setup above.
+5. Profile → Google Drive sync → Connect Google Drive. In a browser, Google asks you to sign in again after about an hour; **Sync now** does that.
+
+**Vercel** works too: import the repo, set the build command to `npm run build`, the output directory to `www`, and add the Vercel domain to the web client's authorized origins.
+
+To try it locally: `npm run build`, then `npx serve www -l 8080` and open `http://localhost:8080`.
 
 ## Build
 

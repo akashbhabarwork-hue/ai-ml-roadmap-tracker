@@ -866,3 +866,10 @@ body.kb-open main { padding-bottom: calc(24px + var(--kb, 0px)); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* ===== 2.2: Drive setup help ===== */
+.setup-box { margin-top: 12px; border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px 12px; background: var(--soft); }
+.setup-box summary { cursor: pointer; font-weight: 600; font-size: 14.5px; padding: 10px 0 6px; min-height: 44px; display: flex; align-items: center; }
+.setup-box .kv { display: grid; gap: 2px; margin: 8px 0; }
+.setup-box .kv span { font-size: 13px; color: var(--muted); }
+.setup-box .kv code { font-size: 12.5px; padding: 6px 8px; overflow-wrap: anywhere; display: block; background: var(--card); }

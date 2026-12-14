@@ -19,7 +19,7 @@ import { dueCards, grade, masteredCount } from "./srs.js";
 import { safeMd, safeMdInline } from "./md.js";
 import { scene, mascot, phaseScene } from "./illustrations.js";
 import { processImage, rotateImage, makeThumb, sketchPad } from "./pages.js";
-import { driveAvailable, syncNow, syncInteractive, connectDrive, disconnectDrive, syncState, syncStatus, onSyncStatus } from "./drive.js";
+import { driveAvailable, syncNow, syncInteractive, connectDrive, disconnectDrive, syncState, syncStatus, onSyncStatus, signingInfo } from "./drive.js";
 import { burst } from "./confetti.js";
 
 // ---------- config ----------
@@ -2050,25 +2050,43 @@ async function runSync(reason) {
 }
 onSyncStatus((s) => {
   const el = $("#syncLine");
-  if (el && s.running) { el.textContent = s.phase || "Syncing…"; el.classList.remove("err"); }
+  if (el && (s.running || s.connecting)) { el.textContent = s.phase || "Syncing…"; el.classList.remove("err"); }
 });
 db.onChange(() => scheduleSync());
 
+let signInfo = null;
+const SIGN_IN_PROBLEMS = ["SETUP_NEEDED", "CANCELLED", "SIGN_IN_FAILED", "NO_TOKEN", "NEEDS_SIGN_IN"];
+function driveSetupHelp(open) {
+  const si = signInfo || {};
+  const sha = (si.sha1 || [])[0] || "";
+  const debug = si.debugKey
+    ? `<div class="sync-warn">${icon("x")}<span><b>This copy of the app is signed with a temporary key that changes with every build</b>, so Google can't recognise it and sign-in stops after you pick your account. Set up a permanent signing key first (step 1 in the app's README, under Google Drive sync setup), install that build, then register its SHA-1 below.</span></div>` : "";
+  return `${debug}<details class="setup-box" ${open || si.debugKey ? "open" : ""}><summary>Google Cloud setup details</summary>
+    <p class="small">Google lets this app sign in only when your Google Cloud project has an <b>Android</b> OAuth client with exactly these values, the Google Drive API turned on, and your account added as a test user (or the app published).</p>
+    <div class="kv"><span>Package name</span><code>${esc(si.packageName || "com.akash.roadmaptracker")}</code></div>
+    <div class="kv"><span>SHA-1 of this install</span><code>${esc(sha || "Not available")}</code></div>
+    ${sha ? `<button class="btn sm" data-action="copySha" data-v="${esc(sha)}">${icon("copy")} Copy SHA-1</button>` : ""}
+  </details>`;
+}
 function driveCard() {
   if (!driveAvailable()) {
     return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic">${icon("drive")}</span><div><h3>Google Drive sync</h3>
       <p class="small muted" style="margin:0">Sync works in the Android app. Here, use a backup file.</p></div></div></div>`;
   }
+  if (!signInfo) signingInfo().then((v) => { signInfo = v; if (location.hash === "#/settings" && !editing()) render(); });
   const s = syncInfo;
   const st = syncStatus();
-  const setupHelp = s.lastErrorCode === "SETUP_NEEDED"
-    ? `<div class="sync-warn">${icon("x")}<span>${esc(s.lastError || "Google Drive isn't set up for this build of the app yet.")} The steps are in the app's README, under Google Drive sync.</span></div>` : "";
+  const problem = SIGN_IN_PROBLEMS.includes(s.lastErrorCode) || String(s.lastErrorCode || "").startsWith("API_");
+  const errBox = s.lastError && (problem || !s.connected)
+    ? `<div class="sync-warn">${icon("x")}<span>${esc(s.lastErrorCode === "CANCELLED" ? "Google sign-in closed before Drive was connected. If it closed by itself after you picked your account, Google doesn't recognise this build yet: check the setup details below." : s.lastError)}</span></div>` : "";
   if (!s.connected) {
     return `<div class="card sync-card"><div class="sync-head"><span class="sync-ic">${icon("drive")}</span><div><h3>Google Drive sync</h3>
       <p class="small muted" style="margin:0">Keeps your progress, notes, handwritten pages, plans and recordings in a <b>Roadmap Tracker</b> folder in your Drive, and in step on every phone you use.</p></div></div>
-      ${setupHelp}
-      <button class="btn dark wide" data-action="driveConnect">${icon("drive")} Connect Google Drive</button>
-      <p class="small muted" style="margin:10px 0 0">The app can see only the files it makes in that folder, nothing else in your Drive.</p></div>`;
+      ${errBox}
+      ${st.connecting ? `<p class="sync-line" id="syncLine" role="status">${esc(st.phase || "Waiting for Google sign-in…")}</p>` : ""}
+      <button class="btn dark wide" data-action="driveConnect" ${st.connecting ? "disabled" : ""}>${icon("drive")} Connect Google Drive</button>
+      <p class="small muted" style="margin:10px 0">The app can see only the files it makes in that folder, nothing else in your Drive.</p>
+      ${driveSetupHelp(!!errBox)}</div>`;
   }
   const err = !st.running && s.lastError;
   const line = st.running ? st.phase || "Syncing…" : err ? s.lastError : s.lastSync ? `Synced ${agoText(s.lastSync)}` : "Not synced yet";
@@ -2076,13 +2094,18 @@ function driveCard() {
       <p class="small muted" style="margin:0">${s.email ? `${esc(s.email)} · ` : ""}folder <b>Roadmap Tracker</b></p></div></div>
     <p class="sync-line ${err ? "err" : ""}" id="syncLine" role="status">${esc(line)}</p>
     ${s.waiting ? `<p class="small muted">${plural(s.waiting, "file")} from another phone ${s.waiting === 1 ? "is" : "are"} still on the way.</p>` : ""}
-    ${setupHelp}
     <div class="row stretch"><button class="btn dark" data-action="driveSync" ${st.running ? "disabled" : ""}>${icon("sync")} Sync now</button><button class="btn" data-action="driveDisconnect">Disconnect</button></div>
-    <p class="small muted" style="margin:10px 0 0">Syncs when you open the app and shortly after each change.</p></div>`;
+    <p class="small muted" style="margin:10px 0 0">Syncs when you open the app and shortly after each change.</p>
+    ${problem ? driveSetupHelp(true) : ""}</div>`;
 }
 const syncActions = {
+  async copySha(el) { toast((await copyText(el.dataset.v)) ? "SHA-1 copied" : "Couldn't copy"); },
   async driveConnect(el) {
     el.disabled = true;
+    const line = document.createElement("p");
+    line.className = "sync-line";
+    line.textContent = "Waiting for Google sign-in…";
+    el.before(line);
     try {
       const r = await connectDrive();
       await refreshSyncInfo();
@@ -2093,7 +2116,7 @@ const syncActions = {
     } catch (e) {
       await refreshSyncInfo();
       render();
-      if (e.code !== "CANCELLED") toast(e.message || "Couldn't connect to Google Drive");
+      toast(e.code === "CANCELLED" ? "Google Drive wasn't connected" : e.message || "Couldn't connect to Google Drive");
     }
   },
   async driveSync(el) {

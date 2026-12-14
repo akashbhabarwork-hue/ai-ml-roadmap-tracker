@@ -1,6 +1,6 @@
 // In-memory stand-in for src/db.js, with the same calls, used by the Node tests.
 const stores = new Map();
-export const storeNames = ["kv", "notes", "projects", "recordings", "plans", "pages"];
+export const storeNames = ["kv", "notes", "projects", "recordings", "plans", "pages", "files", "snippets"];
 for (const s of storeNames) stores.set(s, new Map());
 const keyOf = (store, value, key) => (store === "kv" ? key : value.id);
 export async function put(store, value, key) { stores.get(store).set(keyOf(store, value, key), { ...value }); }

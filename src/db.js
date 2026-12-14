@@ -1,15 +1,15 @@
 // Minimal IndexedDB wrapper. Stores: kv (out-of-line keys), notes, projects, recordings, plans, pages (keyPath "id").
-// Version 2 added "plans", version 3 adds "pages" (handwritten notes). Upgrades only create missing stores,
-// so existing data is kept.
+// Version 2 added "plans", version 3 "pages" (handwritten notes), version 4 "files" (your own videos, documents
+// and links) and "snippets" (Code lab). Upgrades only create missing stores, so existing data is kept.
 //
 // Change tracking for Google Drive sync:
 // - every put into a synced store stamps the item with _mt (ms since epoch) unless the write came from sync;
 // - every remove from a synced store leaves a tombstone in kv "_tombs" so the delete reaches other devices;
 // - writes to kv "settings" and "progress" record per-key change times in kv "_kvtimes".
 const DB_NAME = "roadmap-tracker";
-const DB_VERSION = 3;
-const STORES = ["kv", "notes", "projects", "recordings", "plans", "pages"];
-export const SYNC_STORES = ["notes", "projects", "recordings", "plans", "pages"];
+const DB_VERSION = 4;
+const STORES = ["kv", "notes", "projects", "recordings", "plans", "pages", "files", "snippets"];
+export const SYNC_STORES = ["notes", "projects", "recordings", "plans", "pages", "files", "snippets"];
 export const SYNC_KV = ["settings", "progress"];
 
 let dbPromise;

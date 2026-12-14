@@ -1,0 +1,56 @@
+name: Deploy web version
+
+# Builds the same app as the APK and publishes www/ to GitHub Pages.
+# One-time setup: Settings -> Pages -> Build and deployment -> Source: GitHub Actions.
+# Optional: Settings -> Secrets and variables -> Actions -> Variables -> GOOGLE_WEB_CLIENT_ID
+# (a Google OAuth "Web application" client ID, not a secret) turns on Google Drive sync for everyone who opens the site.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Build and test
+        run: |
+          npm ci
+          npm run build
+          npm test
+
+      - name: Write the site config
+        env:
+          GOOGLE_WEB_CLIENT_ID: ${{ vars.GOOGLE_WEB_CLIENT_ID }}
+        run: |
+          node -e 'const id = (process.env.GOOGLE_WEB_CLIENT_ID || "").trim(); require("fs").writeFileSync("www/config.js", "window.RT_CONFIG = " + JSON.stringify({ googleWebClientId: id }) + ";\n"); console.log(id ? "Drive client ID set" : "No Drive client ID; people can paste one in Profile")'
+          touch www/.nojekyll
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: www
+
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -1,13 +1,16 @@
 // Google Drive sync: keeps the app's data in a "Roadmap Tracker" folder in the user's Google Drive
-// and merges it with this phone's data. Sign-in is native (GoogleDrivePlugin.java) and asks only for
-// the drive.file scope, so the app sees just the files it created.
+// and merges it with this device's data. On Android sign-in is native (GoogleDrivePlugin.java); in the web
+// version it uses Google Identity Services (gauth-web.js). Both ask only for the drive.file scope, so the
+// app sees just the files it created.
 //
 // Folder contents:
 //   roadmap-data.json              settings, progress, notes, projects, plans, page and recording details
 //   page-<id>.jpg                  one file per handwritten page
 //   recording-<id>.<ext>           one file per recording
+//   file-<id>.<ext>                one file per video or document you attached (links have no file)
 import { Capacitor, registerPlugin } from "@capacitor/core";
 import * as db from "./db.js";
+import { webToken, revokeWebToken, forgetWebToken, loadGis } from "./gauth-web.js";
 import { mergeSnapshots, SYNC_STORES } from "./sync-merge.js";
 
 const GoogleDrive = registerPlugin("GoogleDrive");
@@ -16,10 +19,23 @@ const UPLOAD = "https://www.googleapis.com/upload/drive/v3";
 const FOLDER_NAME = "Roadmap Tracker";
 const DATA_NAME = "roadmap-data.json";
 const DATA_FORMAT = 1;
-const BLOB_STORES = { pages: "page", recordings: "recording" };
+const BLOB_STORES = { pages: "page", recordings: "recording", files: "file" };
 const SIMPLE_UPLOAD_LIMIT = 4.5 * 1024 * 1024;
+/** Attached files bigger than this stay on the device where they were added. */
+export const DRIVE_FILE_LIMIT = 200 * 1024 * 1024;
+const PHASE_NAMES = { page: "handwritten pages", recording: "recordings", file: "your files" };
 
-export const driveAvailable = () => Capacitor.isNativePlatform() && Capacitor.getPlatform() === "android";
+const isWeb = () => !Capacitor.isNativePlatform();
+export const driveAvailable = () => isWeb() || Capacitor.getPlatform() === "android";
+export const driveIsWeb = isWeb;
+/** The Google OAuth client ID for the web version: from config.js (set when the site is built) or from Settings. */
+export async function webClientId() {
+  const fromSettings = ((await db.get("kv", "settings")) || {}).driveWebClientId;
+  return String(fromSettings || globalThis.RT_CONFIG?.googleWebClientId || "").trim();
+}
+export const preloadWebSignIn = () => { if (isWeb()) loadGis().catch(() => {}); };
+// Links have no file to move; very big files stay on the device that has them.
+const hasDriveBlob = (store, item) => store !== "files" || (!!item.stored && !item.localOnly);
 
 // ----- status shared with the UI -----
 const status = { running: false, phase: "", error: null, errorCode: null };
@@ -39,6 +55,12 @@ let token = null;
 let tokenAt = 0;
 async function getToken(interactive = false) {
   if (token && Date.now() - tokenAt < 40 * 60e3) return token;
+  if (isWeb()) {
+    const st = await syncState();
+    token = await webToken(await webClientId(), { interactive, hint: st.email || "" });
+    tokenAt = Date.now();
+    return token;
+  }
   const r = await GoogleDrive.authorize({ interactive });
   token = r.accessToken;
   tokenAt = Date.now();
@@ -56,7 +78,7 @@ async function call(url, opts = {}, retried = false) {
   } catch {
     throw new DriveError("No connection to Google Drive.", 0, "NETWORK");
   }
-  if (res.status === 401 && !retried) { token = null; return call(url, opts, true); }
+  if (res.status === 401 && !retried) { token = null; if (isWeb()) forgetWebToken(); return call(url, opts, true); }
   if (!res.ok) {
     let msg = `Google Drive answered ${res.status}.`;
     try { const j = await res.json(); if (j?.error?.message) msg = j.error.message; } catch {}
@@ -138,7 +160,12 @@ async function localSnapshot() {
   return { snap, full, kvStamp: JSON.stringify([times, snap.tombs]) };
 }
 const blobRev = (item) => String(item.blobRev || item.id);
-const extFor = (mime, store) => (store === "pages" ? "jpg" : /mp4|aac|m4a/.test(mime || "") ? "m4a" : /ogg/.test(mime || "") ? "ogg" : "webm");
+const extFor = (item, store) => {
+  const mime = item.mime || "";
+  if (store === "pages") return "jpg";
+  if (store === "files") return (String(item.name || "").match(/\.([A-Za-z0-9]{1,8})$/)?.[1] || "bin").toLowerCase();
+  return /mp4|aac|m4a/.test(mime) ? "m4a" : /ogg/.test(mime) ? "ogg" : "webm";
+};
 
 // ----- one sync -----
 let running = null;
@@ -180,19 +207,21 @@ async function syncOnce() {
     for (const [store, prefix] of Object.entries(BLOB_STORES)) {
       const live = new Set();
       for (const item of m.merged.stores[store]) {
+        if (!hasDriveBlob(store, item)) continue;
         live.add(item.id);
         const rev = blobRev(item);
         const mine = full[store].get(item.id);
         const file = blobFiles.get(`${store}:${item.id}`);
         if (mine?.blob && blobRev(mine) === rev) {
           if (!file || file.appProperties.rev !== rev) {
-            status.phase = `Uploading ${prefix === "page" ? "handwritten pages" : "recordings"}…`; announce();
-            await upload({ fileId: file?.id, name: `${prefix}-${item.id}.${extFor(item.mime, store)}`, parent: folderId, mime: item.mime || mine.blob.type || "application/octet-stream",
+            if (mine.blob.size > DRIVE_FILE_LIMIT) continue;
+            status.phase = `Uploading ${PHASE_NAMES[prefix]}…`; announce();
+            await upload({ fileId: file?.id, name: `${prefix}-${item.id}.${extFor(item, store)}`, parent: folderId, mime: item.mime || mine.blob.type || "application/octet-stream",
               media: mine.blob, appProperties: { rt: "blob", store, itemId: item.id, rev } });
             uploads++;
           }
         } else if (file && file.appProperties.rev === rev) {
-          status.phase = `Downloading ${prefix === "page" ? "handwritten pages" : "recordings"}…`; announce();
+          status.phase = `Downloading ${PHASE_NAMES[prefix]}…`; announce();
           const blob = await (await call(`/files/${file.id}?alt=media`)).blob();
           downloaded.set(`${store}:${item.id}`, blob.type ? blob : new Blob([blob], { type: item.mime || "" }));
         } else {
@@ -218,7 +247,9 @@ async function syncOnce() {
         const before = full[store].get(item.id);
         if (now && (now._mt || 0) !== (before?._mt || 0)) { again = true; continue; }
         let value = { ...item };
-        if (BLOB_STORES[store]) {
+        if (BLOB_STORES[store] && !hasDriveBlob(store, item)) {
+          value.blob = now?.blob || null; // a link, or a big file that only one device keeps
+        } else if (BLOB_STORES[store]) {
           const key = `${store}:${item.id}`;
           if (downloaded.has(key)) value.blob = downloaded.get(key);
           else if (now?.blob && blobRev(now) === blobRev(item)) { value.blob = now.blob; value.thumb = now.thumb; }
@@ -226,6 +257,7 @@ async function syncOnce() {
           else continue;
         }
         await db.put(store, value, undefined, { sync: true });
+        downloaded.delete(`${store}:${item.id}`);
         applied++;
       }
       for (const id of m.local.del[store]) {
@@ -235,6 +267,12 @@ async function syncOnce() {
         await db.remove(store, id, { sync: true });
         applied++;
       }
+    }
+    // A file that is newest on this device but whose content only Drive has (after a restore of a big file, say).
+    for (const [key, blob] of downloaded) {
+      const [store, id] = [key.slice(0, key.indexOf(":")), key.slice(key.indexOf(":") + 1)];
+      const now = await db.get(store, id);
+      if (now && !now.blob) { await db.put(store, { ...now, blob }, undefined, { sync: true }); applied++; }
     }
     const times = (await db.get("kv", "_kvtimes")) || {};
     const tombs = (await db.get("kv", "_tombs")) || {};
@@ -271,6 +309,7 @@ function friendly(e) {
 let signing = null;
 /** { packageName, sha1: [..], debugKey } for the Google Cloud setup help. */
 export async function signingInfo() {
+  if (isWeb()) return { web: true, origin: location.origin, clientId: await webClientId() };
   if (!signing && driveAvailable()) { try { signing = await GoogleDrive.signingInfo(); } catch { signing = {}; } }
   return signing || {};
 }
@@ -301,11 +340,13 @@ export async function disconnectDrive() {
   token = null;
   const st = await syncState();
   await db.put("kv", { folderId: st.folderId || null }, "sync", { sync: true });
+  if (isWeb()) { revokeWebToken(t); return; }
   if (t) { try { await GoogleDrive.revoke({ token: t }); } catch {} }
 }
 // A sync after "Sync now" may need the account picker or consent screen again.
 export async function syncInteractive() {
   token = null;
+  if (isWeb()) forgetWebToken();
   await getToken(true);
   return syncNow("manual");
 }

@@ -929,3 +929,92 @@ body.chat-open { overflow: hidden; }
 .chat-input textarea { flex: 1; resize: none; max-height: 140px; min-height: 44px; padding: 11px 14px; border-radius: 22px; border: 1px solid var(--line); background: var(--soft); color: var(--ink); font: inherit; font-size: 15px; field-sizing: content; }
 .chat-input .send { width: 44px; height: 44px; padding: 0; border-radius: 50%; flex: none; }
 .add-builtin { width: 100%; text-align: left; border: 1px dashed var(--line); background: transparent; }
+
+/* ===== 2.3: your materials, Code lab, search, web and desktop ===== */
+.tabbar { grid-template-columns: repeat(5, 1fr); }
+.tabbar a { font-size: 12px; }
+.bubble.b4 { background: #ffe6ef; color: #c0356b; } .bubble.b5 { background: #e2f0ff; color: #1f6fc4; }
+[data-theme="dark"] .bubble.b4 { background: rgba(236,72,153,.14); color: #f472b6; }
+[data-theme="dark"] .bubble.b5 { background: rgba(59,130,246,.14); color: #60a5fa; }
+.head .circle + .circle { margin-left: -2px; }
+.break { overflow-wrap: anywhere; }
+.mono { font-family: ui-monospace, "Roboto Mono", monospace; font-size: 14px; }
+
+/* materials */
+.mat-list .res-row:first-child { border-top: 0; }
+.mat-card .mat-list { margin: 8px 0 12px; }
+.mat-list.card { padding-top: 6px; padding-bottom: 6px; }
+.mat-list .tag { flex: none; height: 24px; font-size: 12px; padding: 0 9px; }
+.player { position: relative; margin: 0 0 14px; border-radius: var(--r-xl); overflow: hidden; background: #000; box-shadow: var(--shadow); }
+.player video { display: block; width: 100%; max-height: 70vh; background: #000; }
+.player.yt { aspect-ratio: 16 / 9; }
+.player.yt iframe, .player.yt > div { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.player-off { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 20px; color: #e5e7eb; text-align: center; font-size: 14px; }
+.player-off .ic { width: 34px; height: 34px; }
+.mat-img img { display: block; max-width: 100%; margin: 0 auto; border-radius: 12px; }
+.pdf-wrap { margin: 0 0 8px; border-radius: var(--r-xl); overflow: hidden; box-shadow: var(--shadow); background: var(--card); }
+.pdf-frame { display: block; width: 100%; height: 75vh; border: 0; }
+.empty-file { text-align: center; color: var(--muted); }
+.empty-file > .ic { width: 34px; height: 34px; color: var(--lav-ink); margin: 6px auto; display: block; }
+.link-preview { display: flex; gap: 12px; align-items: center; }
+.link-preview > div { min-width: 0; }
+.mat-actions { margin: 0 0 14px; }
+.mat-actions .btn { flex: 1 1 auto; }
+.mark-add { display: grid; grid-template-columns: 92px 1fr auto; gap: 8px; align-items: center; }
+.mark-add .input { min-height: 44px; padding: 8px 14px; border-radius: 22px; }
+.mark-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+#markList .mark-row:first-child { margin-top: 10px; }
+.mark-t { flex: none; min-width: 64px; height: 34px; border-radius: 17px; border: 0; background: var(--lav); color: var(--lav-ink); font: 600 14px ui-monospace, "Roboto Mono", monospace; }
+.mark-x { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ghost-c { box-shadow: none; background: transparent; }
+.mat-note { width: 100%; border-radius: 18px; min-height: 110px; resize: vertical; }
+pre.mat-code { white-space: pre; max-height: 70vh; }
+
+/* Code lab */
+.lab-info p + p { margin-top: 8px; }
+.lab-grid { display: grid; gap: 14px; }
+.lab-edit { min-width: 0; }
+.code-bar { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; }
+.code-bar .btn.sm { min-height: 34px; padding: 0 12px; font-size: 16px; }
+.code-editor { display: block; width: 100%; min-height: 46vh; resize: vertical; border: 1px solid var(--line); border-radius: 16px; padding: 14px;
+  background: var(--card); color: var(--ink); box-shadow: var(--shadow); font: 14px/1.6 ui-monospace, "Roboto Mono", monospace; tab-size: 4; white-space: pre; overflow: auto; }
+.code-editor:focus { outline: 2px solid var(--pri-soft); border-color: var(--pri); }
+.stdin-box { margin: 10px 0; font-size: 14px; }
+.stdin-box summary { cursor: pointer; padding: 6px 4px; font-weight: 600; }
+.stdin-box textarea { width: 100%; margin-top: 6px; border-radius: 14px; padding: 10px 14px; min-height: 0; }
+.run-row { margin-top: 10px; }
+.lab-out { min-width: 0; margin: 0; }
+.lab-out #codeStatus { margin: 6px 0 8px; min-height: 1.2em; }
+.lab-pre { min-height: 120px; max-height: 50vh; overflow: auto; white-space: pre-wrap; margin: 0; }
+.lab-pre:empty::before { content: "No output yet"; color: var(--muted); }
+.lab-pre .err { color: var(--rose-ink); }
+.lab-fig { display: block; max-width: 100%; margin: 10px auto 0; border-radius: 10px; background: #fff; }
+.run-lab { margin: 0 0 10px; }
+.lab-btn { margin-top: 10px; }
+
+/* search */
+#searchResults .res-row .rb small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+/* wider screens: computers and tablets */
+@media (min-width: 1000px) {
+  body { padding-left: 232px; }
+  main { max-width: 760px; padding-bottom: calc(40px + var(--bottom)); }
+  body.wide main { max-width: 1240px; }
+  .tabbar { left: 16px; right: auto; top: 16px; bottom: 16px; width: 200px; max-width: none; margin: 0;
+    grid-template-columns: 1fr; grid-auto-rows: min-content; align-content: start; gap: 4px; padding: 14px 10px; border-radius: 26px; }
+  .tabbar a { flex-direction: row; justify-content: flex-start; gap: 12px; padding: 12px 14px; border-radius: 16px; font-size: 15px; }
+  body.focus-mode { padding-left: 0; }
+  .toast { bottom: 32px; }
+  .chat-fab { bottom: 28px; right: 28px; }
+  .sheet { align-items: center; justify-content: center; }
+  .sheet-panel { max-width: 560px; border-radius: 28px; padding-bottom: 22px; }
+  .sheet-panel .grab { display: none; }
+  .chat-panel { left: auto; width: 440px; border-left: 1px solid var(--line); box-shadow: var(--shadow-lg); }
+  body.chat-open { overflow: auto; }
+  body.wide .lab-grid { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+  body.wide .lab-out { position: sticky; top: 16px; }
+  body.wide .code-editor { min-height: 62vh; }
+  body.wide .lab-pre { max-height: 60vh; }
+  .pdf-frame { height: 82vh; }
+}
+@media (hover: hover) { .res-row:hover .rb b { color: var(--lav-ink); } }
